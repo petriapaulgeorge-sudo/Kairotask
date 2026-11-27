@@ -1,5 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wear_app_name">Kairotask</string>
     <string name="wear_tile_label">Kairotask Voice</string>
     <string name="wear_tile_description">Tap to capture a hands-free task and send it to your phone over Bluetooth</string>
+    <string name="wear_voice_task">Voice Task</string>
+    <string name="wear_tap_to_speak">Tap to speak task</string>
+    <string name="wear_tap_to_complete">Tap to complete ✓</string>
+    <string name="wear_unlock_on_phone">Unlock on phone</string>
+    <string name="wear_all_clear">All clear in %1$s ✨</string>
 </resources>

@@ -45,6 +45,14 @@ import java.time.ZoneId
 interface WidgetEntryPoint {
     fun repository(): KairotaskRepository
     fun pinSecurityManager(): PinSecurityManager
+    fun languageManager(): com.kairotask.app.core.security.LanguageManager
+}
+
+private fun Context.localizedForTag(tag: String): Context {
+    val locale = java.util.Locale.forLanguageTag(if (tag == "in") "id" else tag)
+    val config = android.content.res.Configuration(resources.configuration)
+    config.setLocale(locale)
+    return createConfigurationContext(config)
 }
 
 private val WidgetTaskIdKey = ActionParameters.Key<String>("kairotask_widget_task_id")
@@ -122,6 +130,7 @@ class HereAndNowWidget : GlanceAppWidget() {
         val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
         val repo = entryPoint.repository()
         val pinSecurityManager = entryPoint.pinSecurityManager()
+        val loc = context.localizedForTag(entryPoint.languageManager().currentLanguageTag.value)
 
         val settings = runCatching { repo.getSettings() }.getOrDefault(GlobalAutomationSettings())
         val allTasks = runCatching { repo.getAllTasks() }.getOrDefault(emptyList())
@@ -157,8 +166,10 @@ class HereAndNowWidget : GlanceAppWidget() {
         val contextHeader = when {
             connectedCar != null -> "🚗 @Car • ${connectedCar.name}"
             activePlace != null -> "📍 @${activePlace.name}"
-            else -> "⚡ Here & Now"
+            else -> "⚡ ${loc.getString(com.kairotask.app.core.ui.R.string.tab_here_now)}"
         }
+        val allClearLabel = loc.getString(com.kairotask.app.core.ui.R.string.widget_all_clear)
+        val privateMaskedLabel = loc.getString(com.kairotask.app.core.ui.R.string.widget_private_masked)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -207,7 +218,7 @@ class HereAndNowWidget : GlanceAppWidget() {
                                 )
                             )
                             Text(
-                                text = "${prioritized.size} active in context",
+                                text = "${prioritized.size}",
                                 maxLines = 1,
                                 style = TextStyle(color = MutedText, fontSize = 10.sp)
                             )
@@ -258,7 +269,7 @@ class HereAndNowWidget : GlanceAppWidget() {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "All clear in your current context ✨",
+                                text = allClearLabel,
                                 style = TextStyle(color = MutedText, fontSize = 12.sp)
                             )
                         }
@@ -267,7 +278,7 @@ class HereAndNowWidget : GlanceAppWidget() {
                             val task = item.task
                             val shouldMask = maskSetting && (appLockEnabled || task.isPrivate)
                             val displayLabel = if (shouldMask) {
-                                "🔒 Private Task (Tap to unlock)"
+                                privateMaskedLabel
                             } else {
                                 "${task.emoji} ${task.title}"
                             }
@@ -355,6 +366,10 @@ class HereAndNowWidgetReceiver : GlanceAppWidgetReceiver() {
  */
 class QuickCaptureWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+        val loc = context.localizedForTag(entryPoint.languageManager().currentLanguageTag.value)
+        val voiceLabel = loc.getString(R.string.tile_voice_task_label)
+
         val voiceIntent = Intent(context, VoiceCaptureActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -372,11 +387,12 @@ class QuickCaptureWidget : GlanceAppWidget() {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Image(
                             provider = ImageProvider(R.drawable.ic_widget_mic),
-                            contentDescription = "Instant Voice Task",
+                            contentDescription = voiceLabel,
                             modifier = GlanceModifier.size(30.dp)
                         )
                         Text(
-                            text = "Voice",
+                            text = voiceLabel,
+                            maxLines = 1,
                             style = TextStyle(
                                 color = AmberGold,
                                 fontSize = 10.sp,
@@ -403,15 +419,19 @@ class ParkingMeterWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
         val repo = entryPoint.repository()
+        val loc = context.localizedForTag(entryPoint.languageManager().currentLanguageTag.value)
         val settings = runCatching { repo.getSettings() }.getOrDefault(GlobalAutomationSettings())
         val pin = runCatching { repo.getActiveParkingPin() }.getOrNull()
         val now = System.currentTimeMillis()
 
         val elapsedMinutes = pin?.let { ((now - it.parkedAtEpochMs) / 60_000L).coerceAtLeast(0L) }
         val elapsedLabel = elapsedMinutes?.let { mins ->
-            if (mins >= 60L) "Parked ${mins / 60}h ${mins % 60}m ago" else "Parked ${mins}m ago"
+            if (mins >= 60L) "${mins / 60}h ${mins % 60}m" else "${mins}m"
         }
         val remainingMin = pin?.meterExpiresAtEpochMs?.let { (it - now) / 60_000L }
+
+        val noPinLabel = loc.getString(com.kairotask.app.core.ui.R.string.widget_no_parking_pin)
+        val walkToCarLabel = loc.getString(com.kairotask.app.core.ui.R.string.widget_walk_to_car)
 
         val walkToCarIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -447,15 +467,15 @@ class ParkingMeterWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.height(2.dp))
                         if (pin == null) {
                             Text(
-                                text = "No active parking pin",
+                                text = noPinLabel,
                                 maxLines = 1,
                                 style = TextStyle(color = MutedText, fontSize = 11.sp)
                             )
                         } else {
                             val meterText = when {
                                 remainingMin == null -> elapsedLabel ?: "Pinned"
-                                remainingMin <= 0L -> "Meter expired!"
-                                else -> "${remainingMin}m left • $elapsedLabel"
+                                remainingMin <= 0L -> "0m"
+                                else -> "${remainingMin}m • $elapsedLabel"
                             }
                             val meterColor = when {
                                 remainingMin != null && remainingMin <= 10L -> UrgentCoral
@@ -470,7 +490,7 @@ class ParkingMeterWidget : GlanceAppWidget() {
                                     fontWeight = FontWeight.Bold
                                 )
                             )
-                            val note = pin.floorOrZoneNote.ifBlank { "GPS pin saved locally" }
+                            val note = pin.floorOrZoneNote.ifBlank { "GPS" }
                             Text(
                                 text = note,
                                 maxLines = 1,
@@ -490,7 +510,8 @@ class ParkingMeterWidget : GlanceAppWidget() {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Walk\nto Car",
+                                text = walkToCarLabel,
+                                maxLines = 2,
                                 style = TextStyle(
                                     color = WhiteText,
                                     fontSize = 10.sp,

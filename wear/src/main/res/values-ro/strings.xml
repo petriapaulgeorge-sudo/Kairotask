@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Kairotask Voce</string>
+    <string name="wear_tile_description">Atinge pentru a dicta o sarcină și a o trimite telefonului prin Bluetooth</string>
+    <string name="wear_voice_task">Sarcină vocală</string>
+    <string name="wear_tap_to_speak">Atinge pentru a vorbi</string>
+    <string name="wear_tap_to_complete">Atinge pentru finalizare ✓</string>
+    <string name="wear_unlock_on_phone">Deblochează pe telefon</string>
+    <string name="wear_all_clear">Totul este gata în %1$s ✨</string>
+</resources>

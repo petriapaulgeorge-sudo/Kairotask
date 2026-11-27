@@ -26,12 +26,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kairotask.app.core.model.PlaceCategory
+import com.kairotask.app.core.ui.R as UiR
 import com.kairotask.app.core.ui.components.KairotaskEmblem
 import com.kairotask.app.core.ui.theme.KairotaskColors
 
@@ -86,7 +88,7 @@ fun OnboardingScreen(
                     enabled = !state.isFinishing,
                     onClick = { viewModel.completeOnboarding(skipped = true, onDone = onFinished) }
                 ) {
-                    Text("Skip Setup", color = KairotaskColors.SoftIndigo)
+                    Text(stringResource(UiR.string.onboarding_skip), color = KairotaskColors.SoftIndigo)
                 }
             }
 
@@ -184,7 +186,7 @@ fun OnboardingScreen(
                             .height(52.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Back", color = Color.White)
+                        Text(stringResource(UiR.string.onboarding_back), color = Color.White)
                     }
                 }
                 Button(
@@ -209,7 +211,11 @@ fun OnboardingScreen(
                     )
                 ) {
                     Text(
-                        text = if (state.currentStep == OnboardingStep.PERMISSIONS) "Enter Kairotask" else "Continue",
+                        text = if (state.currentStep == OnboardingStep.PERMISSIONS) {
+                            stringResource(UiR.string.onboarding_finish)
+                        } else {
+                            stringResource(UiR.string.onboarding_continue)
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 }

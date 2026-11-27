@@ -1,5 +1,6 @@
 package com.kairotask.app.wear
 
+import androidx.wear.tiles.TileService
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
@@ -8,7 +9,8 @@ import com.kairotask.app.core.model.WearSyncPaths
 
 /**
  * Watch-side Bluetooth WearableListenerService ingesting privacy-sanitized "Here & Now"
- * snapshots published by the paired phone over Wearable Data Layer (`DataClient`).
+ * snapshots (including active phone `languageTag`) published by the paired phone over
+ * Wearable Data Layer (`DataClient`) and refreshing the Wear OS Tile immediately.
  */
 class WearSyncListenerService : WearableListenerService() {
 
@@ -22,6 +24,10 @@ class WearSyncListenerService : WearableListenerService() {
                 val payloadJson = dataMap.getString(WearSyncPaths.KEY_PAYLOAD_JSON)
                 if (!payloadJson.isNullOrBlank()) {
                     WearSyncRepository.saveSnapshotJson(applicationContext, payloadJson)
+                    runCatching {
+                        TileService.getUpdater(applicationContext)
+                            .requestUpdate(KairotaskMicTileService::class.java)
+                    }
                 }
             }
         }

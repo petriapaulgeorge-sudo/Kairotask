@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Kairotask ভয়েস</string>
+    <string name="wear_tile_description">ট্যাপ করে ভয়েসে কাজ যোগ করুন এবং ব্লুটুথে ফোনে পাঠান</string>
+    <string name="wear_voice_task">ভয়েস টাস্ক</string>
+    <string name="wear_tap_to_speak">বলতে ট্যাপ করুন</string>
+    <string name="wear_tap_to_complete">সম্পন্ন করতে ট্যাপ করুন ✓</string>
+    <string name="wear_unlock_on_phone">ফোনে আনলক করুন</string>
+    <string name="wear_all_clear">%1$s-এ সব সম্পন্ন ✨</string>
+</resources>

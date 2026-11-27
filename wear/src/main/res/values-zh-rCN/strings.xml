@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Kairotask 语音</string>
+    <string name="wear_tile_description">轻点语音记录任务，并通过蓝牙同步到手机</string>
+    <string name="wear_voice_task">语音任务</string>
+    <string name="wear_tap_to_speak">轻点说出任务</string>
+    <string name="wear_tap_to_complete">轻点完成 ✓</string>
+    <string name="wear_unlock_on_phone">请在手机解锁</string>
+    <string name="wear_all_clear">%1$s 暂无待办 ✨</string>
+</resources>

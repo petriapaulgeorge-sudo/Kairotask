@@ -20,6 +20,7 @@ data class WearTaskSummary(
 @Serializable
 data class WearHereNowSnapshot(
     val contextLabel: String = "Here & Now",
+    val languageTag: String = "en",
     val updatedAtEpochMs: Long = System.currentTimeMillis(),
     val tasks: List<WearTaskSummary> = emptyList()
 )

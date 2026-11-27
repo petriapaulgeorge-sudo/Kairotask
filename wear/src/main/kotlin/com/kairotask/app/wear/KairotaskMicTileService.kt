@@ -23,6 +23,13 @@ import com.google.common.util.concurrent.ListenableFuture
 class KairotaskMicTileService : TileService() {
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
+        WearSyncRepository.loadCached(applicationContext)
+        val localizedCtx = applicationContext.localizedForWear(
+            WearSyncRepository.snapshot.value.languageTag
+        )
+        val appTitle = localizedCtx.getString(com.kairotask.app.R.string.wear_app_name)
+        val tapToSpeakLabel = localizedCtx.getString(com.kairotask.app.R.string.wear_tap_to_speak)
+
         val launchVoiceAction = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
                 ActionBuilders.AndroidActivity.Builder()
@@ -85,7 +92,7 @@ class KairotaskMicTileService : TileService() {
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(
                 LayoutElementBuilders.Text.Builder()
-                    .setText("Kairotask")
+                    .setText(appTitle)
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(DimensionBuilders.sp(14f))
@@ -108,7 +115,7 @@ class KairotaskMicTileService : TileService() {
             )
             .addContent(
                 LayoutElementBuilders.Text.Builder()
-                    .setText("Tap to speak task")
+                    .setText(tapToSpeakLabel)
                     .setModifiers(
                         ModifiersBuilders.Modifiers.Builder()
                             .setClickable(

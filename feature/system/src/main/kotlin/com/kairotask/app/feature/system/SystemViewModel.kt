@@ -48,6 +48,7 @@ data class SystemUiState(
     val billingState: BillingState = BillingState(),
     val securityState: SecurityUiState = SecurityUiState(),
     val driveSyncState: DriveSyncUiState = DriveSyncUiState(),
+    val currentLanguage: SupportedLanguage = SupportedLanguage.ENGLISH,
     val biometricAvailable: Boolean = false,
     val settings: GlobalAutomationSettings = GlobalAutomationSettings(),
     val tasks: List<Task> = emptyList(),
@@ -70,6 +71,7 @@ class SystemViewModel @Inject constructor(
     val appLockLifecycleObserver: AppLockLifecycleObserver,
     val driveSyncManager: DriveEncryptedSyncManager,
     val driveAuthManager: DriveAuthManager,
+    val languageManager: LanguageManager,
     private val vaultEncryptionManager: VaultEncryptionManager
 ) : ViewModel() {
 
@@ -92,8 +94,10 @@ class SystemViewModel @Inject constructor(
         pinSecurityManager.state,
         repoBundle,
         healthChecks,
-        combine(dryRunResults, driveSyncManager.syncState) { sim, sync -> sim to sync }
-    ) { billing, security, bundle, checks, (sim, driveSync) ->
+        combine(dryRunResults, driveSyncManager.syncState, languageManager.currentLanguage) { sim, sync, lang ->
+            Triple(sim, sync, lang)
+        }
+    ) { billing, security, bundle, checks, (sim, driveSync, currentLang) ->
         SystemUiState(
             billingState = billing,
             securityState = security,
@@ -103,6 +107,7 @@ class SystemViewModel @Inject constructor(
                 connectedEmail = driveSync.connectedEmail ?: bundle.settings.driveSyncConnectedEmail,
                 lastSyncedAtMillis = driveSync.lastSyncedAtMillis ?: bundle.settings.driveSyncLastSyncedAtMs
             ),
+            currentLanguage = currentLang,
             biometricAvailable = biometricAuthManager.isStrongBiometricAvailable(),
             settings = bundle.settings,
             tasks = bundle.tasks,
@@ -117,6 +122,11 @@ class SystemViewModel @Inject constructor(
     }.combine(statusMessage) { ui, msg ->
         ui.copy(statusMessage = msg)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SystemUiState())
+
+    fun selectLanguage(tag: String) {
+        val chosen = languageManager.selectLanguage(tag)
+        statusMessage.value = "${chosen.nativeName} (${chosen.englishName})"
+    }
 
     fun refreshHealthChecks() {
         healthChecks.value = computeSystemHealth()

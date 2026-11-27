@@ -50,7 +50,136 @@ object MultilingualEmojiSuggester {
 
     private val rules: List<EmojiCategoryRule> = buildRules()
 
-    fun suggest(input: String): EmojiSuggestionResult {
+    /**
+     * Language-specific priority keyword boost table across all 11 supported languages
+     * (including Romanian + disambiguation of short cross-language words like `pan`, `sal`, `car`, `gift`).
+     */
+    private val activeLanguageBoostTable: Map<String, List<Pair<String, List<String>>>> = mapOf(
+        "en" to listOf(
+            "🍳" to listOf("pan", "fry", "cook", "skillet"),
+            "🎁" to listOf("gift", "present", "birthday"),
+            "🚗" to listOf("car", "drive", "trunk", "oil"),
+            "🥛" to listOf("milk", "dairy", "oat milk"),
+            "🛒" to listOf("groceries", "market", "supermarket"),
+            "📞" to listOf("call", "phone", "ring", "mom", "dad"),
+            "🏋️" to listOf("gym", "workout", "run"),
+            "💊" to listOf("pills", "meds", "pharmacy")
+        ),
+        "zh-CN" to listOf(
+            "🥛" to listOf("牛奶", "鲜奶"),
+            "🛒" to listOf("买菜", "超市", "购物"),
+            "📞" to listOf("打电话", "通话"),
+            "🏋️" to listOf("健身", "跑步"),
+            "🚗" to listOf("汽车", "加油", "洗车"),
+            "🩺" to listOf("医生", "医院", "体检"),
+            "💊" to listOf("吃药", "买药"),
+            "🧾" to listOf("发票", "账单", "银行")
+        ),
+        "hi" to listOf(
+            "🥛" to listOf("दूध"),
+            "🛒" to listOf("किराना", "बाजार", "सब्जी"),
+            "📞" to listOf("कॉल", "फोन"),
+            "🏋️" to listOf("जिम", "व्यायाम"),
+            "🚗" to listOf("कार", "पेट्रोल"),
+            "🩺" to listOf("डॉक्टर", "अस्पताल"),
+            "💊" to listOf("दवाई", "दवा"),
+            "🧾" to listOf("बिल", "बैंक")
+        ),
+        "es" to listOf(
+            "🍞" to listOf("pan", "panaderia", "bollo"),
+            "🛒" to listOf("compras", "supermercado", "mercado", "sal"),
+            "🥛" to listOf("leche"),
+            "📞" to listOf("llamar", "telefono"),
+            "🏋️" to listOf("gimnasio", "entrenar"),
+            "🚗" to listOf("coche", "auto", "gasolina"),
+            "🩺" to listOf("medico", "doctor"),
+            "💊" to listOf("pastillas", "farmacia"),
+            "🧾" to listOf("factura", "banco")
+        ),
+        "fr" to listOf(
+            "🥖" to listOf("pain", "boulangerie"),
+            "🥛" to listOf("lait"),
+            "🛒" to listOf("courses", "supermarche", "marche"),
+            "📞" to listOf("appeler", "telephone"),
+            "🏋️" to listOf("sport", "salle"),
+            "🚗" to listOf("voiture", "essence"),
+            "🩺" to listOf("medecin", "docteur"),
+            "💊" to listOf("medicaments", "pharmacie"),
+            "🧾" to listOf("facture", "banque")
+        ),
+        "ar" to listOf(
+            "🥛" to listOf("حليب", "لبن"),
+            "🛒" to listOf("تسوق", "سوق", "بقاله"),
+            "📞" to listOf("اتصال", "مكالمه"),
+            "🏋️" to listOf("رياضه", "نادي"),
+            "🚗" to listOf("سياره", "وقود", "بنزين"),
+            "🩺" to listOf("طبيب", "دكتور"),
+            "💊" to listOf("دواء", "صيدليه"),
+            "🧾" to listOf("فاتوره", "بنك")
+        ),
+        "bn" to listOf(
+            "🥛" to listOf("দুধ"),
+            "🛒" to listOf("বাজার", "কেনাকাটা"),
+            "📞" to listOf("কল", "ফোন"),
+            "🏋️" to listOf("জিম", "ব্যায়াম"),
+            "🚗" to listOf("গাড়ি", "তেল"),
+            "🩺" to listOf("ডাক্তার"),
+            "💊" to listOf("ওষুধ"),
+            "🧾" to listOf("বিল", "ব্যাংক")
+        ),
+        "pt" to listOf(
+            "🍞" to listOf("pao", "padaria"),
+            "🥛" to listOf("leite"),
+            "🛒" to listOf("compras", "mercado", "supermercado"),
+            "📞" to listOf("ligar", "telefone"),
+            "🏋️" to listOf("academia", "treino"),
+            "🚗" to listOf("carro", "gasolina"),
+            "🩺" to listOf("medico"),
+            "💊" to listOf("remedio", "farmacia"),
+            "🧾" to listOf("fatura", "banco")
+        ),
+        "ru" to listOf(
+            "🥛" to listOf("молоко"),
+            "🛒" to listOf("продукты", "магазин"),
+            "📞" to listOf("позвонить", "звонок"),
+            "🏋️" to listOf("зал", "тренировка"),
+            "🚗" to listOf("машина", "бензин"),
+            "🩺" to listOf("врач", "доктор"),
+            "💊" to listOf("таблетки", "аптека"),
+            "🧾" to listOf("счет", "банк")
+        ),
+        "in" to listOf(
+            "🥛" to listOf("susu"),
+            "🛒" to listOf("belanja", "pasar", "minimarket"),
+            "📞" to listOf("telepon", "hubungi"),
+            "🏋️" to listOf("olahraga", "gym"),
+            "🚗" to listOf("mobil", "bensin", "motor"),
+            "🩺" to listOf("dokter"),
+            "💊" to listOf("obat", "apotek"),
+            "🧾" to listOf("tagihan", "bank")
+        ),
+        "ro" to listOf(
+            "🥛" to listOf("lapte", "lactate", "iaurt"),
+            "🍞" to listOf("paine", "brutarie"),
+            "🛒" to listOf("cumparaturi", "piata", "magazin", "supermarket"),
+            "📞" to listOf("suna", "apel", "telefon", "mama", "tata"),
+            "🏋️" to listOf("sala", "antrenament", "alergare", "sport"),
+            "🚗" to listOf("masina", "benzina", "motorina", "parcare", "service"),
+            "🩺" to listOf("doctor", "medic", "dentist", "analize", "control"),
+            "💊" to listOf("pastile", "medicamente", "farmacie", "vitamine"),
+            "🧾" to listOf("factura", "facturi", "plata", "banca", "taxa", "chirie"),
+            "🏫" to listOf("scoala", "copii", "gradinita", "teme"),
+            "🎁" to listOf("cadou", "ziua", "aniversare", "flori"),
+            "🧹" to listOf("curatenie", "spalat", "rufe", "gunoi"),
+            "✈️" to listOf("zbor", "avion", "vacanta", "bilet", "pasaport"),
+            "📚" to listOf("carte", "carti", "biblioteca", "citit")
+        )
+    )
+
+    fun suggest(
+        input: String,
+        preferredLanguageTag: String? = null
+    ): EmojiSuggestionResult {
         if (input.isBlank()) {
             return EmojiSuggestionResult(
                 primaryEmoji = defaultFallbacks.first(),
@@ -74,7 +203,7 @@ object MultilingualEmojiSuggester {
                 }
             }
 
-            // 2. Non-CJK Unicode-boundary matching (English, Hindi, Spanish, French, Arabic, Bengali, Portuguese, Russian, Indonesian)
+            // 2. Non-CJK Unicode-boundary matching (English, Hindi, Spanish, French, Arabic, Bengali, Portuguese, Russian, Indonesian, Romanian)
             for (kw in rule.nonCjkKeywords) {
                 if (containsUnicodeWordOrPrefix(normalizedText, kw)) {
                     hitCount++
@@ -90,6 +219,26 @@ object MultilingualEmojiSuggester {
                     relatedScores[alt] = maxOf(relatedScores[alt] ?: 0, altScore)
                 }
             }
+        }
+
+        // Always support Romanian base matching even when preferredLanguageTag is null
+        applyLanguageKeywordBoost(
+            normalizedText = normalizedText,
+            languageTag = "ro",
+            bonusWeight = 0,
+            directScores = directScores
+        )
+
+        // 3. Boost keywords matching the user's active app language so ambiguous short words
+        //    (e.g., "pan" in Spanish -> 🍞 vs English -> 🍳) resolve first in the chosen locale.
+        val resolvedLang = SupportedLanguage.fromTagOrNull(preferredLanguageTag)?.tag
+        if (resolvedLang != null) {
+            applyLanguageKeywordBoost(
+                normalizedText = normalizedText,
+                languageTag = resolvedLang,
+                bonusWeight = 45,
+                directScores = directScores
+            )
         }
 
         val rankedDirect = directScores.entries
@@ -113,6 +262,30 @@ object MultilingualEmojiSuggester {
             primaryEmoji = top5.first(),
             candidates = top5
         )
+    }
+
+    private fun applyLanguageKeywordBoost(
+        normalizedText: String,
+        languageTag: String,
+        bonusWeight: Int,
+        directScores: LinkedHashMap<String, Int>
+    ) {
+        val pairs = activeLanguageBoostTable[languageTag].orEmpty()
+        val isCjk = languageTag == "zh-CN"
+        for ((emoji, keywords) in pairs) {
+            for (rawKw in keywords) {
+                val kw = normalizeForMatching(rawKw)
+                val matched = if (isCjk) {
+                    normalizedText.contains(kw)
+                } else {
+                    containsUnicodeWordOrPrefix(normalizedText, kw)
+                }
+                if (matched) {
+                    val baseScore = directScores[emoji] ?: (120 + kw.length * 2)
+                    directScores[emoji] = maxOf(directScores[emoji] ?: 0, baseScore + bonusWeight)
+                }
+            }
+        }
     }
 
     /**

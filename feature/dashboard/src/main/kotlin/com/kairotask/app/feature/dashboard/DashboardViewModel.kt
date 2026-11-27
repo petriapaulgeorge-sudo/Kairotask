@@ -53,7 +53,8 @@ class DashboardViewModel @Inject constructor(
     val pinSecurityManager: PinSecurityManager,
     val biometricAuthManager: BiometricAuthManager,
     val appLockLifecycleObserver: AppLockLifecycleObserver,
-    val vaultEncryptionManager: VaultEncryptionManager
+    val vaultEncryptionManager: VaultEncryptionManager,
+    val languageManager: LanguageManager
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(DashboardFilterChip.ALL)
@@ -296,7 +297,10 @@ class DashboardViewModel @Inject constructor(
                 knownNfcTags = state.nfcTags
             )
             val resolvedEmoji = chosenEmoji
-                ?: MultilingualEmojiSuggester.suggest(parsed.title).primaryEmoji
+                ?: MultilingualEmojiSuggester.suggest(
+                    input = parsed.title,
+                    preferredLanguageTag = languageManager.currentLanguageTag.value
+                ).primaryEmoji
             val task = Task(
                 title = parsed.title,
                 emoji = resolvedEmoji,

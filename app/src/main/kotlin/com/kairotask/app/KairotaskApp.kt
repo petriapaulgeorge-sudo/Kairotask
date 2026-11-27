@@ -34,6 +34,7 @@ class KairotaskApp : Application(), Configuration.Provider {
     @Inject lateinit var repository: KairotaskRepository
     @Inject lateinit var focusTimerManager: TaskFocusTimerManager
     @Inject lateinit var wearDataLayerBridge: WearDataLayerBridge
+    @Inject lateinit var languageManager: com.kairotask.app.core.security.LanguageManager
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -46,6 +47,15 @@ class KairotaskApp : Application(), Configuration.Provider {
         super.onCreate()
         // Initialize SQLCipher native library once on process startup
         runCatching { System.loadLibrary("sqlcipher") }
+
+        // Restore persisted per-app locale and sync widgets & Wear OS whenever language changes
+        languageManager.applyPersistedLocaleOnStartup()
+        languageManager.setOnLanguageChangedListener {
+            appScope.launch {
+                WidgetRefreshHelper.refreshAll(this@KairotaskApp)
+                wearDataLayerBridge.syncHereNowToWatch()
+            }
+        }
 
         // Attach configurable auto-lock observer to ProcessLifecycleOwner
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLockLifecycleObserver)

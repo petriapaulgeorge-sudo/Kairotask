@@ -101,9 +101,10 @@ fun TaskEditorBottomSheet(
     var showAddMemoDialog by remember { mutableStateOf(false) }
     var showPrivateRequiresPinPrompt by remember { mutableStateOf(false) }
 
-    // Live <1ms Multilingual Emoji Suggester (Top 10 languages)
-    val emojiSuggestions = remember(title) {
-        MultilingualEmojiSuggester.suggest(title)
+    // Live <1ms Multilingual Emoji Suggester (11 global languages, boosting active app locale)
+    val activeLocaleTag = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.toLanguageTag()
+    val emojiSuggestions = remember(title, activeLocaleTag) {
+        MultilingualEmojiSuggester.suggest(title, preferredLanguageTag = activeLocaleTag)
     }
     LaunchedEffect(emojiSuggestions.primaryEmoji, isEmojiUserLocked) {
         if (!isEmojiUserLocked && title.isNotBlank()) {

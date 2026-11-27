@@ -12,6 +12,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -110,7 +113,7 @@ fun CalendarScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showDisplaySettings = true }) {
                         Icon(
-                            Icons.Rounded.ViewQuilt,
+                            Icons.AutoMirrored.Rounded.ViewQuilt,
                             contentDescription = "Display Layout & Grouping",
                             tint = KairotaskColors.ElectricIndigo
                         )
@@ -133,10 +136,10 @@ fun CalendarScreen(
                         (state.viewMode == CalendarViewMode.MONTH || state.viewMode == CalendarViewMode.WEEK)
                     ) {
                         IconButton(onClick = { viewModel.shiftMonth(-1) }) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous Month")
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous Month")
                         }
                         IconButton(onClick = { viewModel.shiftMonth(1) }) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Next Month")
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next Month")
                         }
                     }
                 }
@@ -523,7 +526,7 @@ private fun BirthdayDateBanner(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Suara Kairotask</string>
+    <string name="wear_tile_description">Ketuk untuk mendikte tugas dan mengirimkannya ke ponsel lewat Bluetooth</string>
+    <string name="wear_voice_task">Tugas Suara</string>
+    <string name="wear_tap_to_speak">Ketuk untuk bicara</string>
+    <string name="wear_tap_to_complete">Ketuk untuk selesaikan ✓</string>
+    <string name="wear_unlock_on_phone">Buka kunci di ponsel</string>
+    <string name="wear_all_clear">Semua selesai di %1$s ✨</string>
+</resources>

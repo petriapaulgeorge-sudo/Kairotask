@@ -8,13 +8,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.kairotask.app.R
+import com.kairotask.app.core.model.SupportedLanguage
 import kotlinx.coroutines.launch
 
 /**
  * Lightweight on-watch Speech Capture Activity launched from [KairotaskMicTileService]
  * or the main Watch UI. Captures voice via [RecognizerIntent.ACTION_RECOGNIZE_SPEECH]
- * and transmits the spoken task over Bluetooth to the phone's `HybridVoiceTaskProcessor`
- * (`/task/voice_create`).
+ * configured with the phone's active language tag, and transmits the spoken task over
+ * Bluetooth to the phone's `HybridVoiceTaskProcessor` (`/task/voice_create`).
  */
 class WearVoiceInputActivity : ComponentActivity() {
 
@@ -48,9 +50,17 @@ class WearVoiceInputActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WearSyncRepository.loadCached(applicationContext)
+        val activeLang = SupportedLanguage.fromTagOrNull(
+            WearSyncRepository.snapshot.value.languageTag
+        ) ?: SupportedLanguage.ENGLISH
+        val localizedCtx = applicationContext.localizedForWear(activeLang.tag)
+
         val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your Kairotask...")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, activeLang.speechLocaleTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, activeLang.speechLocaleTag)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, localizedCtx.getString(R.string.wear_tap_to_speak))
         }
         runCatching {
             speechLauncher.launch(speechIntent)

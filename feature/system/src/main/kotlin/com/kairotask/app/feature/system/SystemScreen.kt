@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -31,10 +34,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kairotask.app.core.engine.DetectedActivityType
 import com.kairotask.app.core.model.AppThemeMode
 import com.kairotask.app.core.model.AuditOutcome
+import com.kairotask.app.core.model.SupportedLanguage
 import com.kairotask.app.core.model.Task
 import com.kairotask.app.core.security.PinSetupResult
 import com.kairotask.app.core.security.PinVerificationResult
 import com.kairotask.app.core.sync.DriveAuthOutcome
+import com.kairotask.app.core.ui.R as UiR
 import com.kairotask.app.core.ui.components.OfflineQrCodeView
 import com.kairotask.app.core.ui.security.PinDialogMode
 import com.kairotask.app.core.ui.security.PinEntryDialog
@@ -69,6 +74,7 @@ fun SystemScreen(
     var showP2pShareDialog by remember { mutableStateOf(false) }
     var showP2pImportDialog by remember { mutableStateOf(false) }
     var showDryRunDialog by remember { mutableStateOf(false) }
+    var showLanguagePickerDialog by remember { mutableStateOf(false) }
 
     val driveAuthConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -129,7 +135,7 @@ fun SystemScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Vault & System", style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(UiR.string.settings_vault_title), style = MaterialTheme.typography.headlineMedium)
             }
 
             // 1. Kairotask Pro Status Card + Debug Pro Toggle (DEBUG builds only)
@@ -148,7 +154,7 @@ fun SystemScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("Kairotask Pro Status", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(UiR.string.paywall_title), style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = state.billingState.activePlan.displayName +
                                         if (state.billingState.isDebugOverrideActive) " (Debug Override)" else "",
@@ -190,7 +196,7 @@ fun SystemScreen(
                                 onClick = { viewModel.billingManager.restorePurchases() },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Restore Purchases")
+                                Text(stringResource(UiR.string.paywall_restore))
                             }
                         }
 
@@ -268,7 +274,7 @@ fun SystemScreen(
                 )
             }
 
-            // 2b. Appearance (Light / Dark / System, AMOLED Pitch Black & Material You Dynamic Color)
+            // 2b. Appearance & Language (Runtime Language Switcher, Light/Dark/System, AMOLED & Material You)
             item {
                 val systemDark = isSystemInDarkTheme()
                 val isDarkActive = when (state.settings.themeMode) {
@@ -289,14 +295,80 @@ fun SystemScreen(
                         ) {
                             Icon(Icons.Rounded.Palette, contentDescription = null, tint = KairotaskColors.KairosAmber)
                             Column {
-                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "Theme mode, OLED night-driving pitch black & Material You",
+                                    text = stringResource(UiR.string.settings_appearance_language),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "11 offline languages, theme mode, OLED pitch black & Material You",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
+
+                        // Runtime App Language Selector Row (instant AppCompatDelegate locale switch)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
+                            border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showLanguagePickerDialog = true }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Translate,
+                                    contentDescription = null,
+                                    tint = KairotaskColors.ElectricIndigo
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(UiR.string.settings_app_language),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${state.currentLanguage.nativeName} • ${state.currentLanguage.englishName}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = KairotaskColors.KairosAmber,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = stringResource(UiR.string.settings_app_language_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (state.currentLanguage.isRtl) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = KairotaskColors.KairosAmber.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = stringResource(UiR.string.lang_rtl_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = KairotaskColors.KairosAmber,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
 
                         // 3-Way Theme Selector: System Default, Light Mode, Dark Mode
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -317,7 +389,7 @@ fun SystemScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("AMOLED Pure Black", style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(UiR.string.settings_amoled_title), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     text = if (isDarkActive) {
                                         "True #000000 background & #0D0D0D cards to save OLED battery and cut glare during night driving"
@@ -343,7 +415,7 @@ fun SystemScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Material You Dynamic Color", style = MaterialTheme.typography.bodyLarge)
+                                Text(stringResource(UiR.string.settings_dynamic_color_title), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     text = if (supportsDynamicColor) {
                                         "Use Android 12+ wallpaper-derived colors instead of Kairotask Sapphire & Amber"
@@ -1089,4 +1161,123 @@ fun SystemScreen(
             }
         )
     }
+
+    // Runtime 11-Language Selector Dialog (triggers instant AppCompatDelegate switch, widget refresh & Wear sync)
+    if (showLanguagePickerDialog) {
+        LanguagePickerDialog(
+            currentLanguage = state.currentLanguage,
+            onSelectLanguage = { lang ->
+                viewModel.selectLanguage(lang.tag)
+                showLanguagePickerDialog = false
+            },
+            onDismiss = { showLanguagePickerDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun LanguagePickerDialog(
+    currentLanguage: SupportedLanguage,
+    onSelectLanguage: (SupportedLanguage) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Rounded.Translate,
+                contentDescription = null,
+                tint = KairotaskColors.ElectricIndigo
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(UiR.string.settings_choose_language),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(SupportedLanguage.entries, key = { it.tag }) { lang ->
+                    val isSelected = lang == currentLanguage
+                    Surface(
+                        onClick = { onSelectLanguage(lang) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) {
+                            KairotaskColors.ElectricIndigo.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) {
+                                KairotaskColors.ElectricIndigo
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = lang.nativeName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (lang.isRtl) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = KairotaskColors.KairosAmber.copy(alpha = 0.22f)
+                                        ) {
+                                            Text(
+                                                text = stringResource(UiR.string.lang_rtl_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = KairotaskColors.KairosAmber,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "${lang.englishName} • ${lang.previewTaskExample}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = KairotaskColors.EmeraldMint
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(UiR.string.action_cancel))
+            }
+        }
+    )
 }

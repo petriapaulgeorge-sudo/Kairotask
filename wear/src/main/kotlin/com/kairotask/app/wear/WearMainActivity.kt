@@ -13,9 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +25,8 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
+import com.kairotask.app.R
+import com.kairotask.app.core.model.SupportedLanguage
 import com.kairotask.app.core.model.WearTaskSummary
 import kotlinx.coroutines.launch
 
@@ -35,7 +39,8 @@ private val WearObsidian = Color(0xFF000000)
 /**
  * Wear OS Companion Main Activity (Wear Compose).
  * Displays the top 5 current "Here & Now" context tasks synced from the phone over Bluetooth
- * with large, glove/wrist-friendly 1-tap completion chips, emoji badges, and voice capture.
+ * with large, glove/wrist-friendly 1-tap completion chips, emoji badges, voice capture,
+ * and automatic locale + RTL synchronization with the phone app.
  */
 class WearMainActivity : ComponentActivity() {
 
@@ -82,73 +87,85 @@ private fun WearHereNowScreen(
     val snapshot by WearSyncRepository.snapshot.collectAsStateWithLifecycle()
     val listState = rememberScalingLazyListState()
 
-    Scaffold(
-        timeText = { TimeText() },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) }
-    ) {
-        ScalingLazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(WearObsidian),
-            state = listState,
-            contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 8.dp, end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    val activeLang = remember(snapshot.languageTag) {
+        SupportedLanguage.fromTagOrNull(snapshot.languageTag) ?: SupportedLanguage.ENGLISH
+    }
+    val localizedCtx = remember(context, activeLang.tag) {
+        context.localizedForWear(activeLang.tag)
+    }
+    val layoutDirection = if (activeLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        Scaffold(
+            timeText = { TimeText() },
+            vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
+            positionIndicator = { PositionIndicator(scalingLazyListState = listState) }
         ) {
-            item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Kairotask",
-                        color = WearAmber,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = snapshot.contextLabel,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Large wrist-friendly Quick-Voice Mic button
-            item {
-                CompactChip(
-                    onClick = onLaunchVoice,
-                    label = {
-                        Text(
-                            text = "🎙 Voice Task",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    },
-                    colors = ChipDefaults.chipColors(backgroundColor = WearSapphire)
-                )
-            }
-
-            if (snapshot.tasks.isEmpty()) {
+            ScalingLazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(WearObsidian),
+                state = listState,
+                contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 8.dp, end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 item {
-                    Text(
-                        text = "All clear in ${snapshot.contextLabel} ✨",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = localizedCtx.getString(R.string.wear_app_name),
+                            color = WearAmber,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = snapshot.contextLabel,
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Large wrist-friendly Quick-Voice Mic button
+                item {
+                    CompactChip(
+                        onClick = onLaunchVoice,
+                        label = {
+                            Text(
+                                text = "🎙 ${localizedCtx.getString(R.string.wear_voice_task)}",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        },
+                        colors = ChipDefaults.chipColors(backgroundColor = WearSapphire)
                     )
                 }
-            } else {
-                items(snapshot.tasks.take(5), key = { it.id }) { task ->
-                    WearTaskCheckChip(
-                        task = task,
-                        onComplete = {
-                            scope.launch {
-                                WearSyncRepository.sendTaskComplete(context, task.id)
+
+                if (snapshot.tasks.isEmpty()) {
+                    item {
+                        Text(
+                            text = localizedCtx.getString(R.string.wear_all_clear, snapshot.contextLabel),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 14.dp, horizontal = 12.dp)
+                        )
+                    }
+                } else {
+                    items(snapshot.tasks.take(5), key = { it.id }) { task ->
+                        WearTaskCheckChip(
+                            task = task,
+                            unlockOnPhoneLabel = localizedCtx.getString(R.string.wear_unlock_on_phone),
+                            tapToCompleteLabel = localizedCtx.getString(R.string.wear_tap_to_complete),
+                            onComplete = {
+                                scope.launch {
+                                    WearSyncRepository.sendTaskComplete(context, task.id)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -158,6 +175,8 @@ private fun WearHereNowScreen(
 @Composable
 private fun WearTaskCheckChip(
     task: WearTaskSummary,
+    unlockOnPhoneLabel: String,
+    tapToCompleteLabel: String,
     onComplete: () -> Unit
 ) {
     val accent = runCatching {
@@ -199,9 +218,9 @@ private fun WearTaskCheckChip(
         },
         secondaryLabel = {
             val sub = when {
-                task.isPrivateMasked -> "Unlock on phone"
-                !task.contextBadge.isNullOrBlank() -> "${task.contextBadge} • Tap to ✓"
-                else -> "Tap to complete ✓"
+                task.isPrivateMasked -> unlockOnPhoneLabel
+                !task.contextBadge.isNullOrBlank() -> "${task.contextBadge} • $tapToCompleteLabel"
+                else -> tapToCompleteLabel
             }
             Text(
                 text = sub,

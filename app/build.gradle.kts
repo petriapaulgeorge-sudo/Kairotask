@@ -77,6 +77,7 @@ dependencies {
     implementation(project(":feature:birthdays"))
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.google.material)

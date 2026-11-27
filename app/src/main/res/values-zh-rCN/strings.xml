@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kairotask</string>
+    <string name="notification_listener_label">Kairotask 本地消息匹配器</string>
+    <string name="tile_voice_task_label">语音任务</string>
+    <string name="widget_here_now_label">Kairotask：此时此地 (4×2)</string>
+    <string name="widget_quick_capture_label">Kairotask：快速语音 (1×1)</string>
+    <string name="widget_parking_meter_label">Kairotask：停车与计时器 (2×1)</string>
+</resources>

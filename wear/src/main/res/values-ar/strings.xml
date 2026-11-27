@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">صوت Kairotask</string>
+    <string name="wear_tile_description">انقر لتسجيل مهمة بالصوت وإرسالها إلى الهاتف عبر البلوتوث</string>
+    <string name="wear_voice_task">مهمة صوتية</string>
+    <string name="wear_tap_to_speak">انقر للتحدث</string>
+    <string name="wear_tap_to_complete">انقر للإكمال ✓</string>
+    <string name="wear_unlock_on_phone">افتح القفل على الهاتف</string>
+    <string name="wear_all_clear">لا مهام معلّقة في %1$s ✨</string>
+</resources>

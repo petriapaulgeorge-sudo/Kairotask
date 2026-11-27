@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Kairotask Voz</string>
+    <string name="wear_tile_description">Toca para dictar una tarea y enviarla al teléfono por Bluetooth</string>
+    <string name="wear_voice_task">Tarea por voz</string>
+    <string name="wear_tap_to_speak">Toca para dictar</string>
+    <string name="wear_tap_to_complete">Toca para completar ✓</string>
+    <string name="wear_unlock_on_phone">Desbloquear en el teléfono</string>
+    <string name="wear_all_clear">Todo listo en %1$s ✨</string>
+</resources>

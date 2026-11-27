@@ -80,11 +80,12 @@ private data class VoiceOverlayState(
  * Safe when App Lock is enabled: calls `suppressNextBackgroundLock()` and never displays existing private tasks.
  */
 @AndroidEntryPoint
-class VoiceCaptureActivity : ComponentActivity() {
+class VoiceCaptureActivity : androidx.appcompat.app.AppCompatActivity() {
 
     @Inject lateinit var repository: KairotaskRepository
     @Inject lateinit var vaultEncryptionManager: VaultEncryptionManager
     @Inject lateinit var appLockLifecycleObserver: AppLockLifecycleObserver
+    @Inject lateinit var languageManager: com.kairotask.app.core.security.LanguageManager
 
     private val uiState = MutableStateFlow(VoiceOverlayState())
     private var speechRecognizer: SpeechRecognizer? = null
@@ -211,11 +212,13 @@ class VoiceCaptureActivity : ComponentActivity() {
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
 
+            val speechLocaleTag = languageManager.getSpeechRecognitionLocaleTag()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, speechLocaleTag)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_TIMEOUT_MS)
             }
             recognizer.startListening(intent)
@@ -297,7 +300,8 @@ class VoiceCaptureActivity : ComponentActivity() {
                 encryptedAudioAttachment = encryptedAudio,
                 knownPlaces = places,
                 knownNfcTags = nfcTags,
-                capturedAtEpochMs = capturedMs
+                capturedAtEpochMs = capturedMs,
+                preferredLanguageTag = languageManager.currentLanguageTag.value
             )
             repository.upsertTask(processed.task)
             finish()

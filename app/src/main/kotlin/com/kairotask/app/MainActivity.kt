@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -14,9 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -28,7 +30,9 @@ import com.kairotask.app.core.billing.BillingManager
 import com.kairotask.app.core.database.KairotaskRepository
 import com.kairotask.app.core.model.AppThemeMode
 import com.kairotask.app.core.security.BiometricAuthManager
+import com.kairotask.app.core.security.LanguageManager
 import com.kairotask.app.core.security.PinSecurityManager
+import com.kairotask.app.core.ui.R as UiR
 import com.kairotask.app.core.ui.billing.ProPaywallScreen
 import com.kairotask.app.core.ui.security.AuthLockScreen
 import com.kairotask.app.core.ui.theme.KairotaskColors
@@ -37,6 +41,7 @@ import com.kairotask.app.feature.birthdays.BirthdaysScreen
 import com.kairotask.app.feature.calendar.CalendarScreen
 import com.kairotask.app.feature.dashboard.DashboardScreen
 import com.kairotask.app.feature.map.MapPlacesScreen
+import com.kairotask.app.feature.onboarding.LanguageOnboardingScreen
 import com.kairotask.app.feature.onboarding.OnboardingScreen
 import com.kairotask.app.feature.stats.StatsScreen
 import com.kairotask.app.feature.system.SystemScreen
@@ -49,29 +54,32 @@ import javax.inject.Inject
 
 private enum class KairoTab(
     val route: String,
-    val label: String,
+    @StringRes val labelRes: Int,
     val icon: ImageVector
 ) {
-    HERE_NOW("tab_here_now", "Here & Now", Icons.Rounded.Bolt),
-    CALENDAR("tab_calendar", "Calendar", Icons.Rounded.CalendarMonth),
-    MAP("tab_map", "Map", Icons.Rounded.Map),
-    SYSTEM("tab_system", "Vault", Icons.Rounded.Shield)
+    HERE_NOW("tab_here_now", UiR.string.tab_here_now, Icons.Rounded.Bolt),
+    CALENDAR("tab_calendar", UiR.string.tab_calendar, Icons.Rounded.CalendarMonth),
+    MAP("tab_map", UiR.string.tab_map, Icons.Rounded.Map),
+    SYSTEM("tab_system", UiR.string.tab_vault, Icons.Rounded.Shield)
 }
 
 /**
- * Extends FragmentActivity to support androidx.biometric.BiometricPrompt (BIOMETRIC_STRONG).
- * Dynamically enforces FLAG_SECURE on lock screen and private vault screens to block screenshots
- * and Recent Apps previews. Applies user's live Light / Dark / System / AMOLED Pitch Black /
- * Material You Dynamic Color preferences across the entire app.
+ * Extends [AppCompatActivity] (subclass of FragmentActivity) to support BOTH:
+ * - AndroidX Per-App Language Switching (`AppCompatDelegate.setApplicationLocales`)
+ * - `androidx.biometric.BiometricPrompt` (`BIOMETRIC_STRONG`)
+ *
+ * Dynamically enforces `FLAG_SECURE` on lock screen and private vault screens and
+ * launches [LanguageOnboardingScreen] as Step 0 before Smart Places onboarding.
  */
 @AndroidEntryPoint
-class MainActivity : FragmentActivity() {
+class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var pinSecurityManager: PinSecurityManager
     @Inject lateinit var biometricAuthManager: BiometricAuthManager
     @Inject lateinit var billingManager: BillingManager
     @Inject lateinit var repository: KairotaskRepository
     @Inject lateinit var nfcAnchorManager: NfcAnchorManager
+    @Inject lateinit var languageManager: LanguageManager
 
     private val openQuickAddSignal = MutableStateFlow(false)
     private val openWalkToCarSignal = MutableStateFlow(false)
@@ -87,6 +95,7 @@ class MainActivity : FragmentActivity() {
             val securityState by pinSecurityManager.state.collectAsStateWithLifecycle()
             val billingState by billingManager.state.collectAsStateWithLifecycle()
             val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+            val hasCompletedLanguage by languageManager.hasCompletedLanguageSelectionFlow.collectAsStateWithLifecycle()
             val quickAddPending by openQuickAddSignal.collectAsStateWithLifecycle()
             val walkToCarPending by openWalkToCarSignal.collectAsStateWithLifecycle()
 
@@ -126,6 +135,16 @@ class MainActivity : FragmentActivity() {
                                     onSuccess = { pinSecurityManager.unlockWithBiometric() },
                                     onError = {}
                                 )
+                            }
+                        )
+                    }
+
+                    // Step 0 of First-Launch Onboarding: Auto-Detected Language Selection
+                    !hasCompletedLanguage -> {
+                        LanguageOnboardingScreen(
+                            languageManager = languageManager,
+                            onContinue = {
+                                // State updates immediately via languageManager.hasCompletedLanguageSelectionFlow
                             }
                         )
                     }
@@ -245,7 +264,10 @@ private fun MainFourTabShell(
                     containerColor = KairotaskColors.KairosAmber,
                     contentColor = Color(0xFF0B1120)
                 ) {
-                    Icon(Icons.Rounded.Mic, contentDescription = "Instant Voice Task")
+                    Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = stringResource(UiR.string.cd_instant_voice)
+                    )
                 }
                 FloatingActionButton(
                     onClick = {
@@ -261,13 +283,17 @@ private fun MainFourTabShell(
                     containerColor = KairotaskColors.ElectricIndigo,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Quick Capture Task")
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = stringResource(UiR.string.cd_quick_capture)
+                    )
                 }
             }
         },
         bottomBar = {
             NavigationBar {
                 KairoTab.entries.forEach { tab ->
+                    val label = stringResource(tab.labelRes)
                     NavigationBarItem(
                         selected = currentRoute == tab.route,
                         onClick = {
@@ -277,8 +303,8 @@ private fun MainFourTabShell(
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        icon = { Icon(tab.icon, contentDescription = label) },
+                        label = { Text(label) }
                     )
                 }
             }

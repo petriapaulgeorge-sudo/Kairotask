@@ -212,7 +212,10 @@ internal fun GapTaskCreatorSheet(
     var duration by remember { mutableIntStateOf(gap.durationMinutes.coerceIn(15, 60)) }
     var colorHex by remember { mutableStateOf(Task.DEFAULT_COLOR_HEX) }
 
-    val emojiResult = remember(title) { MultilingualEmojiSuggester.suggest(title) }
+    val activeLocaleTag = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.toLanguageTag()
+    val emojiResult = remember(title, activeLocaleTag) {
+        MultilingualEmojiSuggester.suggest(title, preferredLanguageTag = activeLocaleTag)
+    }
     LaunchedEffect(emojiResult.primaryEmoji, isEmojiLocked) {
         if (!isEmojiLocked && title.isNotBlank()) {
             emoji = emojiResult.primaryEmoji

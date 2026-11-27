@@ -37,7 +37,8 @@ import javax.inject.Singleton
 class WearDataLayerBridge @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: KairotaskRepository,
-    private val pinSecurityManager: PinSecurityManager
+    private val pinSecurityManager: PinSecurityManager,
+    private val languageManager: com.kairotask.app.core.security.LanguageManager
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -51,6 +52,7 @@ class WearDataLayerBridge @Inject constructor(
             val cars = repository.getAllCarProfiles()
             val settings = repository.getSettings()
             val appLockEnabled = pinSecurityManager.isAppLockEnabled()
+            val activeLangTag = languageManager.currentLanguageTag.value
 
             val nowMs = System.currentTimeMillis()
             val ldt = LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZoneId.systemDefault())
@@ -86,6 +88,7 @@ class WearDataLayerBridge @Inject constructor(
             val wearSnapshot = buildSanitizedSnapshot(
                 prioritizedTasks = prioritized,
                 contextLabel = contextLabel,
+                languageTag = activeLangTag,
                 isAppLockEnabled = appLockEnabled,
                 maskAllWhenAppLocked = settings.maskPrivateTasksOnWidgets,
                 nowEpochMs = nowMs
@@ -94,6 +97,7 @@ class WearDataLayerBridge @Inject constructor(
             val payloadJson = json.encodeToString(wearSnapshot)
             val putReq = PutDataMapRequest.create(WearSyncPaths.DATA_HERE_NOW).apply {
                 dataMap.putString(WearSyncPaths.KEY_PAYLOAD_JSON, payloadJson)
+                dataMap.putString("language_tag", activeLangTag)
                 dataMap.putLong("updated_at_ms", nowMs)
             }.asPutDataRequest().setUrgent()
 
@@ -133,7 +137,8 @@ class WearDataLayerBridge @Inject constructor(
                     encryptedAudioAttachment = null,
                     knownPlaces = places,
                     knownNfcTags = nfcTags,
-                    capturedAtEpochMs = System.currentTimeMillis()
+                    capturedAtEpochMs = System.currentTimeMillis(),
+                    preferredLanguageTag = languageManager.currentLanguageTag.value
                 )
                 repository.upsertTask(voiceResult.task)
                 WidgetRefreshHelper.refreshAll(context)
@@ -156,6 +161,7 @@ class WearDataLayerBridge @Inject constructor(
         fun buildSanitizedSnapshot(
             prioritizedTasks: List<PrioritizedTask>,
             contextLabel: String,
+            languageTag: String = "en",
             isAppLockEnabled: Boolean = false,
             maskAllWhenAppLocked: Boolean = false,
             nowEpochMs: Long = System.currentTimeMillis()
@@ -191,6 +197,7 @@ class WearDataLayerBridge @Inject constructor(
 
             return WearHereNowSnapshot(
                 contextLabel = contextLabel,
+                languageTag = languageTag,
                 updatedAtEpochMs = nowEpochMs,
                 tasks = summaries
             )

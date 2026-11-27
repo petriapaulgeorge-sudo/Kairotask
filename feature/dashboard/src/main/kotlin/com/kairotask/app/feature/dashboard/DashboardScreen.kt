@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,8 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +44,7 @@ import com.kairotask.app.core.engine.TaskKindFilter
 import com.kairotask.app.core.model.*
 import com.kairotask.app.core.security.PinSetupResult
 import com.kairotask.app.core.security.PinVerificationResult
+import com.kairotask.app.core.ui.R as UiR
 import com.kairotask.app.core.ui.components.LinkifiedNotesText
 import com.kairotask.app.core.ui.components.LiveEmojiSuggestionBar
 import com.kairotask.app.core.ui.security.PinDialogMode
@@ -255,7 +260,7 @@ fun DashboardScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
                         }
                     }
                 }
@@ -788,7 +793,7 @@ private fun ContextHeroCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Here & Now", style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(UiR.string.tab_here_now), style = MaterialTheme.typography.headlineMedium)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -811,29 +816,29 @@ private fun ContextHeroCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                     IconButton(onClick = onOpenDisplaySettings) {
                         Icon(
-                            Icons.Rounded.ViewQuilt,
-                            contentDescription = "Display Layout ($layoutLabel)",
+                            Icons.AutoMirrored.Rounded.ViewQuilt,
+                            contentDescription = stringResource(UiR.string.cd_display_layout),
                             tint = KairotaskColors.ElectricIndigo
                         )
                     }
                     IconButton(onClick = onLaunchVoiceCapture) {
                         Icon(
                             Icons.Rounded.Mic,
-                            contentDescription = "Instant Voice Task",
+                            contentDescription = stringResource(UiR.string.cd_instant_voice),
                             tint = KairotaskColors.KairosAmber
                         )
                     }
                     IconButton(onClick = onOpenBirthdays) {
                         Icon(
                             Icons.Rounded.Cake,
-                            contentDescription = "Smart Birthdays",
+                            contentDescription = stringResource(UiR.string.cd_smart_birthdays),
                             tint = KairotaskColors.EmeraldMint
                         )
                     }
                     IconButton(onClick = onOpenStats) {
                         Icon(
                             Icons.Rounded.EmojiEvents,
-                            contentDescription = "Productivity & Streaks",
+                            contentDescription = stringResource(UiR.string.cd_productivity_stats),
                             tint = KairotaskColors.KairosAmber
                         )
                     }
@@ -864,7 +869,7 @@ private fun ContextHeroCard(
                 AssistChip(
                     onClick = onOpenDisplaySettings,
                     leadingIcon = {
-                        Icon(Icons.Rounded.ViewQuilt, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ViewQuilt, contentDescription = null, modifier = Modifier.size(15.dp))
                     },
                     label = { Text(layoutLabel) }
                 )
@@ -1287,11 +1292,12 @@ private fun QuickCaptureBottomSheet(
     var selectedEmoji by remember { mutableStateOf(Task.DEFAULT_EMOJI) }
     var isEmojiLocked by remember { mutableStateOf(false) }
 
+    val activeLocaleTag = LocalConfiguration.current.locales[0]?.toLanguageTag()
     val preview = remember(text, knownPlaces, knownNfcTags) {
         QuickAddParser.parse(text, knownPlaces, knownNfcTags)
     }
-    val emojiResult = remember(preview.title) {
-        MultilingualEmojiSuggester.suggest(preview.title)
+    val emojiResult = remember(preview.title, activeLocaleTag) {
+        MultilingualEmojiSuggester.suggest(preview.title, preferredLanguageTag = activeLocaleTag)
     }
 
     // Live auto-update leading emoji as user types unless manually locked

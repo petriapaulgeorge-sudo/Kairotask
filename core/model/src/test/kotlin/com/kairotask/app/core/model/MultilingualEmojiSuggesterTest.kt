@@ -121,4 +121,21 @@ class MultilingualEmojiSuggesterTest {
         val avgMsPerCall = elapsedMs / (iterations * samples.size)
         assertThat(avgMsPerCall).isLessThan(1.0)
     }
+
+    @Test
+    fun `active language boost disambiguates short words and supports romanian`() {
+        // Spanish "pan" -> bread 🍞, English "pan" -> frying pan 🍳
+        assertThat(MultilingualEmojiSuggester.suggest("Comprar pan", preferredLanguageTag = "es").primaryEmoji)
+            .isEqualTo("🍞")
+        assertThat(MultilingualEmojiSuggester.suggest("Buy non-stick pan", preferredLanguageTag = "en").primaryEmoji)
+            .isEqualTo("🍳")
+
+        // Romanian keywords with diacritics stripped cleanly
+        assertThat(MultilingualEmojiSuggester.suggest("Cumpără lapte de la piață", preferredLanguageTag = "ro").candidates)
+            .containsAtLeast("🥛", "🛒")
+        assertThat(MultilingualEmojiSuggester.suggest("Plătește factura la bancă", preferredLanguageTag = "ro").primaryEmoji)
+            .isEqualTo("🧾")
+        assertThat(MultilingualEmojiSuggester.suggest("Du copiii la școală", preferredLanguageTag = "ro").primaryEmoji)
+            .isEqualTo("🏫")
+    }
 }

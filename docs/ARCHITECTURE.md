@@ -118,3 +118,23 @@ Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro license
 - **Streamlined 3-Mode Task Editor, Color Coding & `Copy Task`:** Top pill switcher (`Planned` / `All-day` / `Inbox`), 8-swatch Material-harmonized `TaskColorSwatchPicker` rendered as left accent bars across cards and timeline blocks, and 1-tap `Copy Task` (`Task.duplicateForReuse()`) cloning subtasks, color, emoji, and trigger rules cleanly.
 - **Automated Post-Trigger Rule Actions & Built-In Focus Timer (`RuleActionExecutor`, `TaskFocusTimerManager`):** Supports `AUTO_RESCHEDULE_NEXT_WORKDAY` (e.g., Fri 18:00 -> Mon 09:00), `AUTO_MOVE_TO_TODAY`, `UPDATE_PRIORITY_HIGH`, and `APPEND_TAG` logged to `TriggerAuditLogEntity`, plus a built-in ticking Focus Timer with ongoing notification persisting minutes to `TaskEntity.actualMinutesSpent` and `StatsScreen`.
 - **Offline Bluetooth Wear OS Companion (`:wear` & `WearDataLayerBridge`):** Zero-internet companion sharing `com.kairotask.app` over Google Wearable Data Layer (`DataClient` & `MessageClient`). Phone pushes top-5 "Here & Now" context tasks while strictly masking `isPrivate == true` titles as `"🔒 Private Task"`; watch provides a Wear Compose checklist screen (`/task/complete`) and minimalist Sapphire/Amber `KairotaskMicTileService` Tile piping spoken tasks to the phone's `HybridVoiceTaskProcessor` (`/task/voice_create`).
+
+---
+
+## 8. Kairotask v5 Multi-Language Localization, RTL & Runtime Switching
+
+- **11 Complete Offline Languages (`res/values-*` across `:app`, `:core:ui`, and `:wear`):**
+  - Full natural, context-accurate translations for English (`en`, default), Mandarin Chinese Simplified (`zh-CN` / `values-zh-rCN`), Hindi (`hi`), Spanish (`es`), French (`fr`), Standard Arabic (`ar` — full RTL), Bengali (`bn`), Portuguese (`pt`), Russian (`ru`), Indonesian (`in` — normalized seamlessly with JDK `id`), and Romanian (`ro`).
+- **Android Per-App Language Configuration (`AppCompatDelegate`):**
+  - `MainActivity` and `VoiceCaptureActivity` extend `AppCompatActivity` (preserving `FragmentActivity` compatibility for `BiometricPrompt`).
+  - `res/xml/locales_config.xml` declares all 11 supported locale tags, linked via `android:localeConfig="@xml/locales_config"` and `AppLocalesMetadataHolderService` (`autoStoreLocales = true`) in `AndroidManifest.xml`.
+  - `@Singleton LanguageManager` (`:core:security`) exposes `currentLanguageTag: StateFlow<String>`, `currentLanguage: StateFlow<SupportedLanguage>`, and `hasCompletedLanguageSelection`, auto-detecting `Locale.getDefault()` (falling back to `en` for unsupported locales) and persisting user overrides locally across cold restarts.
+- **First-Launch Language Selection (`LanguageOnboardingScreen`) & Runtime Switcher:**
+  - Step 0 right after the Android 12+ Splash Screen auto-detects the device language, highlights a primary **"Continue in [Native Language Name]"** button, and displays all 11 languages with native endonyms, English subtitles, RTL badges, and live localized task preview chips. Tapping any language invokes `AppCompatDelegate.setApplicationLocales(...)` immediately for zero-friction live preview.
+  - Runtime switching is always accessible in **Tab 4 ("Vault & System") -> Appearance & Language -> App Language**.
+- **Deep Cross-Module Locale Synchronization & RTL Polish:**
+  - **Voice Capture (`VoiceCaptureActivity`, `WearVoiceInputActivity`, `HybridVoiceTaskProcessor`):** Passes the active `SupportedLanguage.speechLocaleTag` into `RecognizerIntent.EXTRA_LANGUAGE` & `EXTRA_LANGUAGE_PREFERENCE`, and passes `currentLanguageTag` into `MultilingualEmojiSuggester`.
+  - **Emoji Priority Boost (`MultilingualEmojiSuggester`):** Adds an active-language keyword ranking boost (`+45`) across all 11 languages including Romanian, accurately disambiguating short cross-language words (e.g., `"pan"` -> `🍞` in `es` vs `🍳` in `en`).
+  - **Glance Widgets, Notifications & Wear OS Companion:** Changing language fires `LanguageManager`'s listener inside `KairotaskApp`, immediately refreshing all 3 Jetpack Glance widgets (`localizedForTag`) and pushing the updated `languageTag` inside `WearHereNowSnapshot` over Bluetooth so `:wear` (`WearMainActivity`, `KairotaskMicTileService`, `WearVoiceInputActivity`) refreshes its labels, speech locale, and RTL `LocalLayoutDirection` (for Arabic).
+  - **RTL Layout Audit:** Both phone and watch manifests declare `android:supportsRtl="true"`, Compose screens use logical `start`/`end` spacing exclusively, and directional icons use `Icons.AutoMirrored.Rounded.*`.
+

@@ -103,4 +103,22 @@ class WearDataLayerBridgeTest {
         assertThat(lockedSnapshot.tasks.first().title).isEqualTo(WearSyncPaths.MASKED_PRIVATE_TITLE)
         assertThat(lockedSnapshot.tasks.first().isPrivateMasked).isTrue()
     }
+
+    @Test
+    fun buildSanitizedSnapshot_propagatesActiveLanguageTagToWearCompanion() {
+        val item = PrioritizedTask(
+            task = Task(id = "t_ar", title = "شراء الحليب", emoji = "🥛", isPrivate = false),
+            score = 120,
+            contextBadges = listOf("At Market")
+        )
+
+        val arabicSnapshot = WearDataLayerBridge.buildSanitizedSnapshot(
+            prioritizedTasks = listOf(item),
+            contextLabel = "@Market",
+            languageTag = "ar"
+        )
+
+        assertThat(arabicSnapshot.languageTag).isEqualTo("ar")
+        assertThat(arabicSnapshot.tasks.first().emoji).isEqualTo("🥛")
+    }
 }

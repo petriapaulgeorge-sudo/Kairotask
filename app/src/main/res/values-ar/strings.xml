@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kairotask</string>
+    <string name="notification_listener_label">مطابق الرسائل المحلي Kairotask</string>
+    <string name="tile_voice_task_label">مهمة صوتية</string>
+    <string name="widget_here_now_label">Kairotask: هنا والآن (4×2)</string>
+    <string name="widget_quick_capture_label">Kairotask: ميكروفون سريع (1×1)</string>
+    <string name="widget_parking_meter_label">Kairotask: الموقف والعداد (2×1)</string>
+</resources>

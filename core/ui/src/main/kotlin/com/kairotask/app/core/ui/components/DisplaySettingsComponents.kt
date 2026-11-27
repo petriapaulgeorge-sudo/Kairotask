@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -135,7 +136,11 @@ fun DisplaySettingsBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.ViewQuilt, contentDescription = null, tint = KairotaskColors.ElectricIndigo)
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ViewQuilt,
+                        contentDescription = null,
+                        tint = KairotaskColors.ElectricIndigo
+                    )
                     Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 IconButton(onClick = onDismiss) {

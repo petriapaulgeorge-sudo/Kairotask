@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kairotask</string>
+    <string name="notification_listener_label">Kairotask Detector Local de Mesaje</string>
+    <string name="tile_voice_task_label">Sarcină vocală</string>
+    <string name="widget_here_now_label">Kairotask: Aici și acum (4×2)</string>
+    <string name="widget_quick_capture_label">Kairotask: Microfon rapid (1×1)</string>
+    <string name="widget_parking_meter_label">Kairotask: Parcare și contor (2×1)</string>
+</resources>

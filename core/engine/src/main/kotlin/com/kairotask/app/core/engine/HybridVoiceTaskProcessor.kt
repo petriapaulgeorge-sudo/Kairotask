@@ -32,7 +32,8 @@ object HybridVoiceTaskProcessor {
         knownPlaces: List<SmartPlace> = emptyList(),
         knownNfcTags: List<NfcTagAnchor> = emptyList(),
         capturedAtEpochMs: Long = System.currentTimeMillis(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        preferredLanguageTag: String? = null
     ): VoiceTaskResult {
         val cleanedTranscript = transcript?.trim().orEmpty()
         val taskId = encryptedAudioAttachment?.taskId ?: UUID.randomUUID().toString()
@@ -76,7 +77,10 @@ object HybridVoiceTaskProcessor {
             knownPlaces = knownPlaces,
             knownNfcTags = knownNfcTags
         )
-        val suggestedEmoji = MultilingualEmojiSuggester.suggest(parsed.title).primaryEmoji
+        val suggestedEmoji = MultilingualEmojiSuggester.suggest(
+            input = parsed.title,
+            preferredLanguageTag = preferredLanguageTag
+        ).primaryEmoji
 
         val task = Task(
             id = taskId,

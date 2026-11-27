@@ -21,26 +21,36 @@ import javax.inject.Singleton
 
 @Singleton
 class KairotaskNotificationManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val languageManager: com.kairotask.app.core.security.LanguageManager
 ) {
+    private fun localizedContext(): Context {
+        val tag = languageManager.currentLanguageTag.value
+        val locale = java.util.Locale.forLanguageTag(if (tag == "in") "id" else tag)
+        val config = android.content.res.Configuration(context.resources.configuration)
+        config.setLocale(locale)
+        return context.createConfigurationContext(config)
+    }
+
     fun ensureChannelsCreated() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val loc = localizedContext()
 
         val triggersChannel = NotificationChannel(
             CHANNEL_TRIGGERS,
-            "Context Task Reminders",
+            loc.getString(UiR.string.notif_channel_triggers_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Location, Car Bluetooth, Call, Messaging, and NFC task triggers"
+            description = loc.getString(UiR.string.notif_channel_triggers_desc)
             enableVibration(true)
         }
 
         val monitorChannel = NotificationChannel(
             CHANNEL_MONITOR,
-            "Background Context Engine",
+            loc.getString(UiR.string.notif_channel_monitor_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps local geofence & vehicle anchors accurate without cloud services"
+            description = loc.getString(UiR.string.notif_channel_monitor_desc)
         }
 
         manager.createNotificationChannels(listOf(triggersChannel, monitorChannel))
@@ -69,6 +79,7 @@ class KairotaskNotificationManager @Inject constructor(
         }
 
         ensureChannelsCreated()
+        val loc = localizedContext()
         val notifId = task.id.hashCode()
 
         val openAppIntent = PendingIntent.getActivity(
@@ -80,15 +91,15 @@ class KairotaskNotificationManager @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val displayTitle = if (task.isPrivate) "🔒 Private Kairotask Reminder" else "${task.emoji} ${task.title}"
+        val displayTitle = if (task.isPrivate) loc.getString(UiR.string.notif_private_title) else "${task.emoji} ${task.title}"
         val displayBody = if (task.isPrivate) {
-            "Unlock Kairotask Vault to inspect private task details."
+            loc.getString(UiR.string.notif_private_body)
         } else {
             buildString {
                 append(triggerReason)
                 if (task.checklist.isNotEmpty()) {
                     val remaining = task.checklist.count { !it.isCompleted }
-                    append(" • $remaining checklist item(s)")
+                    append(" • $remaining")
                 }
             }
         }
@@ -105,27 +116,27 @@ class KairotaskNotificationManager @Inject constructor(
             .setDeleteIntent(actionPendingIntent(task.id, NotificationActionReceiver.ACTION_DISMISSED, notifId + 10))
             .addAction(
                 0,
-                "Complete",
+                loc.getString(UiR.string.action_complete),
                 actionPendingIntent(task.id, NotificationActionReceiver.ACTION_COMPLETE, notifId + 1)
             )
             .addAction(
                 0,
-                "Snooze 1h",
+                loc.getString(UiR.string.action_snooze_1h),
                 actionPendingIntent(task.id, NotificationActionReceiver.ACTION_SNOOZE_1H, notifId + 2)
             )
             .addAction(
                 0,
-                "Until Home",
+                loc.getString(UiR.string.action_until_home),
                 actionPendingIntent(task.id, NotificationActionReceiver.ACTION_SNOOZE_HOME, notifId + 3)
             )
             .addAction(
                 0,
-                "Until Car",
+                loc.getString(UiR.string.action_until_car),
                 actionPendingIntent(task.id, NotificationActionReceiver.ACTION_SNOOZE_CAR, notifId + 4)
             )
             .addAction(
                 0,
-                if (sticky) "Unpin" else "Pin",
+                if (sticky) loc.getString(UiR.string.action_unpin) else loc.getString(UiR.string.action_pin),
                 actionPendingIntent(task.id, NotificationActionReceiver.ACTION_TOGGLE_STICKY, notifId + 5)
             )
 
