@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kairotask</string>
+    <string name="notification_listener_label">Kairotask Local Message Matcher</string>
+    <string name="widget_here_now_label">Kairotask: Here &amp; Now</string>
+    <string name="widget_quick_capture_label">Kairotask: Quick Capture</string>
+    <string name="widget_parking_meter_label">Kairotask: Parking Meter</string>
+</resources>

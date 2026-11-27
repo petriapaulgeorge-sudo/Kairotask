@@ -1,0 +1,78 @@
+# Kairotask — Zero-Cloud Architecture Specification
+
+**Application ID:** `com.kairotask.app`  
+**Application Class:** `KairotaskApp` (`@HiltAndroidApp`, `Configuration.Provider`)  
+**Material 3 Theme:** `Theme.Kairotask` (`Theme.Kairotask.Splash` for Android 12+ SplashScreen API)
+
+---
+
+## 1. Module Topology (Clean Architecture + Multi-Module MVVM)
+
+```
+:app                  — KairotaskApp, MainActivity (FragmentActivity), AndroidManifest (zero INTERNET),
+                        Adaptive Icons, SplashScreen, Background Services, Receivers, WorkManager, Glance Widgets
+├── :feature:onboarding — Guided skippable Onboarding, Smart Places presets, Hardware Anchors, Permission Wizard
+├── :feature:dashboard  — Tab 1 ("Here & Now"), Energy/Duration chips, NLP Quick-Add, Rich Editor, Vault Viewer
+├── :feature:calendar   — Tab 2 ("Calendar & Timeline"), Month/Week/Agenda views, Recurring projections, History
+├── :feature:map        — Tab 3 ("Map & Places"), MapLibre offline geofence canvas, Auto-Parking Pin, Car BT & NFC
+├── :feature:system     — Tab 4 ("Vault & System"), Pro Status + Debug Toggle, App Lock, Health Wizard,
+│                         Trigger Audit Log & Dry-Run Simulator, .kairotask Backup & Encrypted QR P2P Share
+├── :core:ui            — KairotaskTheme, Adaptive Icon vectors, KairotaskEmblem, AuthLockScreen,
+│                         PinEntryDialog, SecuritySettingsSection, ProPaywallScreen, OfflineQrCodeView
+├── :core:map           — MapRepository & MapLibreMapRepository (offline style JSON, GeoJSON geofences + hysteresis)
+├── :core:engine        — Pure Kotlin TriggerEvaluationEngine, HysteresisGeofenceTracker,
+│                         RecurrenceCalculator, DashboardPrioritizer
+├── :core:billing       — Play Billing v7.1.1 (BillingManager), Encrypted Offline Entitlement Cache
+│                         (kt_entitlement_cache), Free Tier Quotas, 48h Founder Offer, Debug Override
+├── :core:database      — Room + SQLCipher AES-256 (KairotaskDatabase), DatabaseSessionManager
+│                         (Primary kairotask_vault.db + Duress decoy_vault.db switcher), SeedDataProvider
+├── :core:security      — SecureMetaStore (kt_secure_meta), VaultEncryptionManager (AES-256-GCM Keystore),
+│                         PinSecurityManager (PBKDF2-HMAC-SHA256 120k + Decoy PIN + Lockout),
+│                         BiometricAuthManager, AppLockLifecycleObserver, BackupCrypto (.kairotask & .ktask)
+└── :core:model         — Pure Kotlin Domain Models, RuleNode AST, QuickAddParser, GeoMath, SolarCalculator
+```
+
+---
+
+## 2. Zero-Cloud Security Pipeline
+
+1. **OS-Enforced Zero Network:** `AndroidManifest.xml` explicitly strips `android.permission.INTERNET` via `tools:node="remove"` and disables Android Cloud Backup (`android:allowBackup="false"`, `data_extraction_rules.xml`).
+2. **Always-Active SQLCipher AES-256 Database:** `KairotaskDatabase` encrypts all tasks, places, triggers, and logs with a 256-bit random passphrase stored inside `EncryptedSharedPreferences` (`kt_secure_meta`) wrapped by Android Keystore key alias `kairotask_sqlcipher_passphrase_key`.
+3. **Hardware-Backed File Vault (`VaultEncryptionManager`):** All camera scans (captured via private `FileProvider`, never touching public `MediaStore`), documents, PDFs, and memos are encrypted per-file in `context.filesDir/vault` using Android Keystore alias `kairotask_vault_aes256_master_key` (`AES/GCM/NoPadding`, random 12-byte IV header) and decrypted strictly in RAM via `CipherInputStream`.
+4. **Opt-In App Lock & Decoy Duress Mode (`PinSecurityManager`):**
+   - Disabled by default on fresh install for zero onboarding friction while SQLCipher + Keystore remain active.
+   - 4–6 digit PINs hashed via `PBKDF2WithHmacSHA256` (120,000 iterations, 16-byte random salt), verified with constant-time `MessageDigest.isEqual`.
+   - Progressive brute-force lockout starting on the 5th failed attempt (`30s → 60s → 5m → 15m → 30m`).
+   - Disabling App Lock requires verifying current Biometric (`BIOMETRIC_STRONG`) or Primary PIN.
+   - Entering the optional **Decoy PIN** routes `DatabaseSessionManager` to isolated `decoy_vault.db`.
+   - `AppLockLifecycleObserver` on `ProcessLifecycleOwner` enforces auto-lock timeouts (`Immediate`, `30s`, `1m`, `5m`) with `suppressNextBackgroundLock()` for camera/file pickers, and `MainActivity` enforces `FLAG_SECURE` on lock and private screens.
+
+---
+
+## 3. Hybrid Freemium & Offline License Cache (`BillingManager`)
+
+| Tier / SKU | Product ID | Pricing / Terms |
+|---|---|---|
+| **Free Tier** | — | Unlimited tasks/checklists/calendar, 2 Smart Places, 5 Vault attachments, full SQLCipher encryption |
+| **Founder's Lifetime (first 48h)** | `kairotask_pro_founder_lifetime` | `$14.99` one-time (auto-surfaced for first 48h after install) |
+| **Lifetime License** | `kairotask_pro_lifetime` | `$21.99` one-time (*Best Value • Pay Once, Own Forever*) |
+| **Annual Subscription** | `kairotask_pro_annual` | `$8.99/year` with 7-day free trial |
+
+Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro licenses remain unlocked offline.
+
+---
+
+## 4. Multi-Dimensional Trigger Evaluation State Machine
+
+`TriggerEvaluationEngine` evaluates tasks deterministically against a `ContextSnapshot`:
+1. Task status & dynamic context snooze (`snoozeTargetPlaceId`, `snoozeUntilCar`)
+2. Global Vacation / Focus Mode gate (`isWorkRelated || isCommuteOrSchool`)
+3. Quiet Hours gate (supports overnight wrap)
+4. Per-rule anti-spam Cooldown gate
+5. Recursive `RuleNode` AST (`AllOf` / `AnyOf` / `Not` / `Leaf`):
+   - **Drive-By Protection:** suppresses `LocationArrive` if `IN_VEHICLE` at `> 15 km/h` unless confirmed by anchored Wi-Fi BSSID.
+   - **Hysteresis Buffer:** `exitRadiusMeters = entryRadiusMeters + 50f` eliminates GPS boundary jitter.
+   - **En-Route Corridor:** cross-track forward detour `<= 500m` along active vehicle heading while Car BT connected.
+   - **Car Exit Delay:** honors post-disconnect delay (default `45s`) + optional `WALKING` transition.
+   - **Offline NOAA Solar Events:** Sunrise/Sunset calculation with zero network access.
+   - **Recurrence Modes:** Fixed Interval, Days of Week, Relative-to-Completion, Visit-Counter Modulo, Solar Daily + Smart Checklist auto-reset.

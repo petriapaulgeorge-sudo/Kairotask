@@ -1,0 +1,346 @@
+package com.kairotask.app.feature.dashboard
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.kairotask.app.core.billing.BillingManager
+import com.kairotask.app.core.billing.BillingState
+import com.kairotask.app.core.database.KairotaskRepository
+import com.kairotask.app.core.engine.*
+import com.kairotask.app.core.model.*
+import com.kairotask.app.core.security.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
+import javax.inject.Inject
+
+data class DashboardUiState(
+    val prioritizedTasks: List<PrioritizedTask> = emptyList(),
+    val completedTodayCount: Int = 0,
+    val places: List<SmartPlace> = emptyList(),
+    val carProfiles: List<CarBluetoothProfile> = emptyList(),
+    val nfcTags: List<NfcTagAnchor> = emptyList(),
+    val activeParkingPin: ParkingPin? = null,
+    val selectedFilter: DashboardFilterChip = DashboardFilterChip.ALL,
+    val currentPlaceLabel: String = "Evaluating context...",
+    val isInCar: Boolean = false,
+    val settings: GlobalAutomationSettings = GlobalAutomationSettings(),
+    val billingState: BillingState = BillingState(),
+    val securityState: SecurityUiState = SecurityUiState(),
+    val totalVaultAttachments: Int = 0,
+    val snackbarMessage: String? = null
+)
+
+@HiltViewModel
+class DashboardViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val repository: KairotaskRepository,
+    val billingManager: BillingManager,
+    val pinSecurityManager: PinSecurityManager,
+    val biometricAuthManager: BiometricAuthManager,
+    val appLockLifecycleObserver: AppLockLifecycleObserver,
+    val vaultEncryptionManager: VaultEncryptionManager
+) : ViewModel() {
+
+    private val selectedFilter = MutableStateFlow(DashboardFilterChip.ALL)
+    private val snackbarMessage = MutableStateFlow<String?>(null)
+
+    private val coreDataFlow = combine(
+        repository.tasksFlow,
+        repository.placesFlow,
+        repository.carProfilesFlow,
+        repository.nfcTagsFlow,
+        repository.activeParkingPinFlow
+    ) { tasks, places, cars, nfc, pin ->
+        CoreSnapshot(tasks, places, cars, nfc, pin)
+    }
+
+    val uiState: StateFlow<DashboardUiState> = combine(
+        coreDataFlow,
+        repository.settingsFlow,
+        selectedFilter,
+        billingManager.state,
+        pinSecurityManager.state
+    ) { core, settings, filter, billing, security ->
+        val now = System.currentTimeMillis()
+        val ldt = LocalDateTime.now()
+        val presenceMap = core.places.associate { place ->
+            place.id to PlacePresenceState(
+                placeId = place.id,
+                isInside = place.isCurrentlyInside,
+                enteredAtEpochMs = place.lastEnteredAtEpochMs,
+                exitedAtEpochMs = place.lastExitedAtEpochMs,
+                confirmedByWifiBssid = place.isCurrentlyInside && !place.wifiBssid.isNullOrBlank(),
+                visitCount = place.visitCount
+            )
+        }
+        val activeCar = core.cars.firstOrNull { it.isConnected }
+        val snapshot = ContextSnapshot(
+            nowEpochMs = now,
+            minuteOfDay = ldt.hour * 60 + ldt.minute,
+            dayOfWeekIso = ldt.dayOfWeek.value,
+            dayOfYear = ldt.dayOfYear,
+            timezoneOffsetHours = ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds / 3600.0,
+            places = core.places.associateBy { it.id },
+            placePresence = presenceMap,
+            carState = CarSessionState(connectedProfileId = activeCar?.id),
+            globalSettings = settings
+        )
+
+        val ranked = DashboardPrioritizer.rank(core.tasks, snapshot, filter)
+        val activePlaces = core.places.filter { it.isCurrentlyInside }
+        val currentPlaceLabel = when {
+            activeCar != null -> "Driving • ${activeCar.name}"
+            activePlaces.isNotEmpty() -> {
+                val p = activePlaces.first()
+                val anchor = if (!p.wifiSsid.isNullOrBlank()) " (${p.wifiSsid})" else ""
+                "At ${p.name}$anchor"
+            }
+            else -> "On the move • Zero-cloud active"
+        }
+
+        val dayStart = ldt.toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val completedToday = core.tasks.count { (it.lastCompletedAtEpochMs ?: 0L) >= dayStart }
+        val totalAttachments = core.tasks.sumOf { it.attachments.size }
+
+        DashboardUiState(
+            prioritizedTasks = ranked,
+            completedTodayCount = completedToday,
+            places = core.places,
+            carProfiles = core.cars,
+            nfcTags = core.nfc,
+            activeParkingPin = core.pin,
+            selectedFilter = filter,
+            currentPlaceLabel = currentPlaceLabel,
+            isInCar = activeCar != null,
+            settings = settings,
+            billingState = billing,
+            securityState = security,
+            totalVaultAttachments = totalAttachments,
+            snackbarMessage = snackbarMessage.value
+        )
+    }.combine(snackbarMessage) { ui, msg ->
+        ui.copy(snackbarMessage = msg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+
+    fun selectFilter(chip: DashboardFilterChip) {
+        selectedFilter.value = chip
+    }
+
+    fun toggleVacationFocusMode() {
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(vacationFocusModeEnabled = !it.vacationFocusModeEnabled)
+            }
+        }
+    }
+
+    fun createQuickTask(rawInput: String) {
+        if (rawInput.isBlank()) return
+        viewModelScope.launch {
+            val state = uiState.value
+            val parsed = QuickAddParser.parse(
+                input = rawInput,
+                knownPlaces = state.places,
+                knownNfcTags = state.nfcTags
+            )
+            // Respect privacy guard: if *private used while App Lock is OFF, still allow save but remind user
+            val task = Task(
+                title = parsed.title,
+                priority = parsed.priority,
+                estimatedMinutes = parsed.estimatedMinutes,
+                energyLevel = parsed.energyLevel,
+                isPrivate = parsed.isPrivate,
+                isWorkRelated = parsed.isWorkRelated,
+                triggerRule = parsed.triggerRule,
+                actionLink = parsed.actionLink
+            )
+            repository.upsertTask(task)
+            snackbarMessage.value = if (parsed.recognizedTokens.isNotEmpty()) {
+                "Added '${task.title}' (${parsed.recognizedTokens.joinToString(" ")})"
+            } else {
+                "Added '${task.title}'"
+            }
+        }
+    }
+
+    fun saveTask(task: Task) {
+        viewModelScope.launch {
+            repository.upsertTask(task.copy(updatedAtEpochMs = System.currentTimeMillis()))
+            snackbarMessage.value = "Saved '${task.title}'"
+        }
+    }
+
+    fun deleteTask(task: Task) {
+        viewModelScope.launch {
+            task.attachments.forEach { vaultEncryptionManager.secureDeleteVaultFile(it.vaultFileName) }
+            repository.deleteTask(task.id)
+            snackbarMessage.value = "Deleted '${task.title}'"
+        }
+    }
+
+    fun completeTask(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val updated = RecurrenceCalculator.completeTask(task, now)
+            repository.upsertTask(updated)
+            repository.recordCompletion(
+                TaskCompletionRecord(
+                    taskId = task.id,
+                    taskTitle = task.title,
+                    completedAtEpochMs = now,
+                    contextSummary = uiState.value.currentPlaceLabel
+                )
+            )
+            snackbarMessage.value = if (task.recurrence != null && task.recurrence?.mode != RecurrenceMode.NONE) {
+                "Completed & scheduled next recurrence"
+            } else {
+                "Completed '${task.title}'"
+            }
+        }
+    }
+
+    fun toggleChecklistItem(task: Task, itemId: String) {
+        viewModelScope.launch {
+            val updatedChecklist = task.checklist.map { item ->
+                if (item.id == itemId) item.copy(isCompleted = !item.isCompleted) else item
+            }
+            repository.upsertTask(task.copy(checklist = updatedChecklist, updatedAtEpochMs = System.currentTimeMillis()))
+        }
+    }
+
+    fun snoozeTaskOneHour(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.SNOOZED,
+                    snoozedUntilEpochMs = now + 3_600_000L,
+                    snoozeTargetPlaceId = null,
+                    snoozeUntilCar = false,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Snoozed '${task.title}' for 1 hour"
+        }
+    }
+
+    fun rescheduleDecayedTask(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            repository.upsertTask(
+                task.copy(
+                    dueAtEpochMs = now + 24 * 3_600_000L,
+                    ignoredCount = 0,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Rescheduled '${task.title}' for tomorrow"
+        }
+    }
+
+    fun archiveTask(task: Task) {
+        viewModelScope.launch {
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.ARCHIVED,
+                    ignoredCount = 0,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            snackbarMessage.value = "Archived '${task.title}'"
+        }
+    }
+
+    fun canAddVaultAttachment(): Boolean =
+        billingManager.canAddVaultAttachment(uiState.value.totalVaultAttachments)
+
+    suspend fun encryptUriAttachment(
+        taskId: String,
+        uri: Uri,
+        displayName: String,
+        mimeType: String,
+        attachmentType: AttachmentType,
+        expiresAtEpochMs: Long?
+    ): VaultAttachment? = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val ext = displayName.substringAfterLast('.', "bin")
+                val encrypted = vaultEncryptionManager.encryptStreamToVault(stream, ext)
+                VaultAttachment(
+                    taskId = taskId,
+                    fileName = displayName,
+                    mimeType = mimeType,
+                    attachmentType = attachmentType,
+                    vaultFileName = encrypted.vaultFileName,
+                    fileSizeBytes = encrypted.plainSizeBytes,
+                    expiresAtEpochMs = expiresAtEpochMs
+                )
+            }
+        }.getOrNull()
+    }
+
+    suspend fun ingestPrivateCameraCapture(
+        taskId: String,
+        tempFile: File,
+        label: String,
+        expiresAtEpochMs: Long?
+    ): VaultAttachment? = withContext(Dispatchers.IO) {
+        runCatching {
+            val encrypted = vaultEncryptionManager.ingestAndWipeTempFile(tempFile, "jpg")
+            VaultAttachment(
+                taskId = taskId,
+                fileName = label.ifBlank { "Vault_Scan_${System.currentTimeMillis()}.jpg" },
+                mimeType = "image/jpeg",
+                attachmentType = AttachmentType.PHOTO,
+                vaultFileName = encrypted.vaultFileName,
+                fileSizeBytes = encrypted.plainSizeBytes,
+                expiresAtEpochMs = expiresAtEpochMs
+            )
+        }.getOrNull()
+    }
+
+    suspend fun createEncryptedVoiceOrNoteAttachment(
+        taskId: String,
+        title: String,
+        textBody: String,
+        attachmentType: AttachmentType,
+        expiresAtEpochMs: Long?
+    ): VaultAttachment = withContext(Dispatchers.IO) {
+        val bytes = textBody.toByteArray(Charsets.UTF_8)
+        val ext = if (attachmentType == AttachmentType.VOICE_MEMO) "memo" else "txt"
+        val encrypted = vaultEncryptionManager.encryptBytesToVault(bytes, ext)
+        VaultAttachment(
+            taskId = taskId,
+            fileName = title.ifBlank { "Encrypted_Vault_Note.$ext" },
+            mimeType = "text/plain",
+            attachmentType = attachmentType,
+            vaultFileName = encrypted.vaultFileName,
+            fileSizeBytes = encrypted.plainSizeBytes,
+            expiresAtEpochMs = expiresAtEpochMs
+        )
+    }
+
+    suspend fun decryptAttachmentToMemory(vaultFileName: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { vaultEncryptionManager.decryptToMemory(vaultFileName) }.getOrNull()
+    }
+
+    fun clearSnackbar() {
+        snackbarMessage.value = null
+    }
+
+    private data class CoreSnapshot(
+        val tasks: List<Task>,
+        val places: List<SmartPlace>,
+        val cars: List<CarBluetoothProfile>,
+        val nfc: List<NfcTagAnchor>,
+        val pin: ParkingPin?
+    )
+}

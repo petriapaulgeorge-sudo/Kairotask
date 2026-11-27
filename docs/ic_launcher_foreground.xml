@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Orbital compass ring with clean break at top-right for the Kairos spark -->
+    <path
+        android:pathData="M78.0,47.0 A25,25 0 1,1 61.0,30.0"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Cardinal compass ticks (North, South, West, East) -->
+    <path
+        android:pathData="M54,24.5 L54,28.8 M54,79.2 L54,83.5 M24.5,54 L28.8,54 M79.2,54 L83.5,54"
+        android:strokeColor="#C7D2FE"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+
+    <!-- Rounded central checkmark -->
+    <path
+        android:pathData="M42.5,54.8 L50.5,62.8 L66.5,45.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Kairos Amber-Gold four-point spark at top-right orbital intersection -->
+    <path
+        android:pathData="M71.5,27.0 C71.9,33.2 73.8,35.1 80.0,35.5 C73.8,35.9 71.9,37.8 71.5,44.0 C71.1,37.8 69.2,35.9 63.0,35.5 C69.2,35.1 71.1,33.2 71.5,27.0 Z"
+        android:fillColor="#F59E0B" />
+
+    <!-- Warm inner star highlight -->
+    <path
+        android:pathData="M71.5,31.5 C71.7,34.3 72.7,35.3 75.5,35.5 C72.7,35.7 71.7,36.7 71.5,39.5 C71.3,36.7 70.3,35.7 67.5,35.5 C70.3,35.3 71.3,34.3 71.5,31.5 Z"
+        android:fillColor="#FDE68A" />
+</vector>
