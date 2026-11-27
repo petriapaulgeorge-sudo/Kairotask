@@ -3,7 +3,9 @@ package com.kairotask.app.feature.calendar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -26,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kairotask.app.core.engine.BirthdaySyncManager
+import com.kairotask.app.core.model.Birthday
 import com.kairotask.app.core.model.Task
 import com.kairotask.app.core.model.TaskCompletionRecord
 import com.kairotask.app.core.model.TaskStatus
@@ -43,6 +48,7 @@ import java.util.Locale
 @Composable
 fun CalendarScreen(
     onOpenStats: () -> Unit = {},
+    onOpenBirthdays: () -> Unit = {},
     viewModel: CalendarViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -50,8 +56,8 @@ fun CalendarScreen(
         state.visibleMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
     }
     val dayTasks = state.projectedTasksByDate[state.selectedDate].orEmpty()
+    val dayBirthdays = state.birthdaysByDate[state.selectedDate].orEmpty()
 
-    // Live current-time clock for the glowing "Now" spine indicator
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -69,7 +75,7 @@ fun CalendarScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header with Trophy / Productivity Stats shortcut
+        // Header with Birthdays & Productivity Trophy shortcuts
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -79,12 +85,19 @@ fun CalendarScreen(
                 Column {
                     Text("Calendar & Timeline", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
+                        text = state.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenBirthdays) {
+                        Icon(
+                            Icons.Rounded.Cake,
+                            contentDescription = "Smart Birthdays",
+                            tint = KairotaskColors.EmeraldMint
+                        )
+                    }
                     IconButton(onClick = onOpenStats) {
                         Icon(
                             Icons.Rounded.EmojiEvents,
@@ -121,6 +134,13 @@ fun CalendarScreen(
 
         when (state.viewMode) {
             CalendarViewMode.MY_DAY -> {
+                // Birthday banner if selected date has birthdays
+                if (dayBirthdays.isNotEmpty()) {
+                    items(dayBirthdays, key = { "myday_bday_${it.id}" }) { bday ->
+                        BirthdayDateBanner(bday, state.selectedDate, onOpenBirthdays)
+                    }
+                }
+
                 // 1. Collapsible Top Tray: "Anytime Today"
                 item {
                     AnytimeTodayTray(
@@ -132,10 +152,14 @@ fun CalendarScreen(
                     )
                 }
 
-                // 2. Chronological Vertical Spine with Live Glowing "Now" Indicator + Interleaved Time & Context Blocks
+                // 2. Chronological Vertical Spine
                 item {
                     Text(
-                        text = "Timeline of My Day",
+                        text = if (state.selectedDate == LocalDate.now()) {
+                            "Timeline of My Day"
+                        } else {
+                            "Timeline • ${state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -143,9 +167,7 @@ fun CalendarScreen(
 
                 val slots = state.myDayTimelineSlots
                 if (slots.isEmpty()) {
-                    item {
-                        NowGlowingIndicatorRow(nowLabel = nowLabel)
-                    }
+                    item { NowGlowingIndicatorRow(nowLabel = nowLabel) }
                     item {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -161,7 +183,6 @@ fun CalendarScreen(
                         }
                     }
                 } else {
-                    // Determine insertion index for the live "Now" glowing line
                     val nowInsertIdx = slots.indexOfFirst { it.sortMinuteOfDay >= nowMinuteOfDay }
                         .let { if (it == -1) slots.size else it }
 
@@ -218,8 +239,9 @@ fun CalendarScreen(
                         firstDayOfMonth = state.visibleMonth.atDay(1),
                         daysInMonth = state.visibleMonth.lengthOfMonth(),
                         selectedDate = state.selectedDate,
-                        projectedByDate = state.projectedTasksByDate,
-                        onSelectDate = viewModel::selectDate
+                        dotsByDate = state.dayDotsByDate,
+                        onSelectDate = viewModel::selectDate,
+                        onSwipeMonth = viewModel::shiftMonth
                     )
                 }
             }
@@ -229,19 +251,20 @@ fun CalendarScreen(
                     WeekStripCard(
                         selectedDate = state.selectedDate,
                         projectedByDate = state.projectedTasksByDate,
+                        birthdaysByDate = state.birthdaysByDate,
                         onSelectDate = viewModel::selectDate
                     )
                 }
             }
 
             CalendarViewMode.AGENDA -> {
-                val upcomingDates = state.projectedTasksByDate.keys
+                val upcomingDates = (state.projectedTasksByDate.keys + state.birthdaysByDate.keys)
                     .filter { !it.isBefore(LocalDate.now().minusDays(1)) }
                     .sorted()
                 if (upcomingDates.isEmpty()) {
                     item {
                         Text(
-                            "No scheduled tasks in this month range.",
+                            "No scheduled tasks or birthdays in this month range.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -255,6 +278,9 @@ fun CalendarScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
+                        items(state.birthdaysByDate[date].orEmpty(), key = { "ag_bday_${date}_${it.id}" }) { b ->
+                            BirthdayDateBanner(b, date, onOpenBirthdays)
+                        }
                         items(state.projectedTasksByDate[date].orEmpty(), key = { "${date}_${it.id}" }) { task ->
                             CalendarTaskRow(task)
                         }
@@ -263,14 +289,37 @@ fun CalendarScreen(
             }
         }
 
+        // Synchronized Agenda Preview + 1-Tap "Open Day Timeline" below Month & Week grids
         if (state.viewMode == CalendarViewMode.MONTH || state.viewMode == CalendarViewMode.WEEK) {
             item {
-                Text(
-                    text = "Scheduled & Projected • ${state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}",
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FilledTonalButton(
+                        onClick = { viewModel.openDayTimeline(state.selectedDate) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.ViewTimeline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open Day Timeline", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
-            if (dayTasks.isEmpty()) {
+
+            if (dayBirthdays.isNotEmpty()) {
+                items(dayBirthdays, key = { "sel_bday_${it.id}" }) { bday ->
+                    BirthdayDateBanner(bday, state.selectedDate, onOpenBirthdays)
+                }
+            }
+
+            if (dayTasks.isEmpty() && dayBirthdays.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -278,7 +327,7 @@ fun CalendarScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No time-bound tasks on this date.",
+                            text = "No scheduled reminders or birthdays on this date.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp)
@@ -301,7 +350,6 @@ fun CalendarScreen(
             }
         }
 
-        // Completion History section
         item {
             Text("Recent Completions", style = MaterialTheme.typography.titleMedium)
         }
@@ -317,6 +365,43 @@ fun CalendarScreen(
             items(state.completions.take(10), key = { it.id }) { rec ->
                 CompletionHistoryRow(rec)
             }
+        }
+    }
+}
+
+@Composable
+private fun BirthdayDateBanner(
+    birthday: Birthday,
+    onDate: LocalDate,
+    onOpenBirthdays: () -> Unit
+) {
+    val age = birthday.birthYear?.let { (onDate.year - it).coerceAtLeast(0) }
+    Surface(
+        onClick = onOpenBirthdays,
+        shape = RoundedCornerShape(16.dp),
+        color = KairotaskColors.EmeraldMint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, KairotaskColors.EmeraldMint.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("🎂", fontSize = 20.sp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${birthday.personName}'s Birthday" + if (age != null) " (Turning $age)" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Delivery: ${birthday.triggerContextEnum.displayName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
         }
     }
 }
@@ -480,7 +565,6 @@ private fun TimelineSpineRow(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Left timestamp axis
         Text(
             text = timeLabel,
             style = MaterialTheme.typography.labelMedium,
@@ -491,7 +575,6 @@ private fun TimelineSpineRow(
                 .padding(top = 12.dp)
         )
 
-        // Chronological vertical spine + glowing node
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxHeight()
@@ -516,7 +599,6 @@ private fun TimelineSpineRow(
             )
         }
 
-        // Right block content
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -637,23 +719,73 @@ private fun ContextGroupTimelineCard(
     }
 }
 
+/**
+ * Interactive Month Grid View with:
+ * - Smooth horizontal swipe to change months
+ * - Today ring highlight & selected date highlight
+ * - Up to 3 color-coded indicator dots under each date:
+ *   Sapphire (time reminders), Emerald (birthdays), Amber-Gold (location/car context & recurring)
+ */
 @Composable
 private fun MonthGridCard(
     monthTitle: String,
     firstDayOfMonth: LocalDate,
     daysInMonth: Int,
     selectedDate: LocalDate,
-    projectedByDate: Map<LocalDate, List<Task>>,
-    onSelectDate: (LocalDate) -> Unit
+    dotsByDate: Map<LocalDate, CalendarDayDots>,
+    onSelectDate: (LocalDate) -> Unit,
+    onSwipeMonth: (Long) -> Unit
 ) {
     val startOffset = firstDayOfMonth.dayOfWeek.value - 1
     val totalCells = startOffset + daysInMonth
     val rows = (totalCells + 6) / 7
     val today = LocalDate.now()
+    var accumulatedDrag by remember(firstDayOfMonth) { mutableFloatStateOf(0f) }
 
-    ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(firstDayOfMonth) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            accumulatedDrag < -80f -> onSwipeMonth(1)
+                            accumulatedDrag > 80f -> onSwipeMonth(-1)
+                        }
+                        accumulatedDrag = 0f
+                    },
+                    onDragCancel = { accumulatedDrag = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        accumulatedDrag += dragAmount
+                    }
+                )
+            }
+    ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(monthTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(monthTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "← Swipe month →",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // 3-Dot Color Legend
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DotLegendItem(color = KairotaskColors.ElectricIndigo, label = "Time")
+                DotLegendItem(color = KairotaskColors.EmeraldMint, label = "Birthdays")
+                DotLegendItem(color = KairotaskColors.KairosAmber, label = "Context / Recur")
+            }
+
             Row(modifier = Modifier.fillMaxWidth()) {
                 listOf("M", "T", "W", "T", "F", "S", "S").forEach { d ->
                     Text(
@@ -671,23 +803,30 @@ private fun MonthGridCard(
                     for (c in 0 until 7) {
                         val dayIndex = r * 7 + c - startOffset + 1
                         if (dayIndex !in 1..daysInMonth) {
-                            Spacer(modifier = Modifier.weight(1f).height(42.dp))
+                            Spacer(modifier = Modifier.weight(1f).height(46.dp))
                         } else {
                             val cellDate = firstDayOfMonth.withDayOfMonth(dayIndex)
                             val isSelected = cellDate == selectedDate
                             val isToday = cellDate == today
-                            val hasTasks = !projectedByDate[cellDate].isNullOrEmpty()
+                            val dots = dotsByDate[cellDate]
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .height(46.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         when {
                                             isSelected -> KairotaskColors.ElectricIndigo
-                                            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                             else -> Color.Transparent
+                                        }
+                                    )
+                                    .then(
+                                        if (isToday && !isSelected) {
+                                            Modifier.border(1.5.dp, KairotaskColors.KairosAmber, RoundedCornerShape(10.dp))
+                                        } else {
+                                            Modifier
                                         }
                                     )
                                     .clickable { onSelectDate(cellDate) },
@@ -697,16 +836,35 @@ private fun MonthGridCard(
                                 Text(
                                     text = "$dayIndex",
                                     style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                                 )
-                                if (hasTasks) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) KairotaskColors.KairosAmber else KairotaskColors.EmeraldMint)
-                                    )
+                                Spacer(Modifier.height(3.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (dots?.hasTimeReminder == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) Color.White else KairotaskColors.ElectricIndigo)
+                                        )
+                                    }
+                                    if (dots?.hasBirthday == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(KairotaskColors.EmeraldMint)
+                                        )
+                                    }
+                                    if (dots?.hasContextOrRecurring == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(KairotaskColors.KairosAmber)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -718,9 +876,18 @@ private fun MonthGridCard(
 }
 
 @Composable
+private fun DotLegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun WeekStripCard(
     selectedDate: LocalDate,
     projectedByDate: Map<LocalDate, List<Task>>,
+    birthdaysByDate: Map<LocalDate, List<Birthday>>,
     onSelectDate: (LocalDate) -> Unit
 ) {
     val monday = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -734,7 +901,7 @@ private fun WeekStripCard(
             for (offset in 0..6) {
                 val date = monday.plusDays(offset.toLong())
                 val selected = date == selectedDate
-                val count = projectedByDate[date]?.size ?: 0
+                val count = (projectedByDate[date]?.size ?: 0) + (birthdaysByDate[date]?.size ?: 0)
                 Column(
                     modifier = Modifier
                         .weight(1f)

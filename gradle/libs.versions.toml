@@ -26,6 +26,9 @@ serializationJson = "1.7.3"
 zxing = "3.5.3"
 fragmentKtx = "1.8.5"
 material = "1.12.0"
+credentials = "1.3.0"
+playServicesAuth = "21.3.0"
+googleid = "1.1.1"
 junit = "4.13.2"
 truth = "1.4.4"
 robolectric = "4.14.1"
@@ -72,6 +75,12 @@ androidx-biometric = { group = "androidx.biometric", name = "biometric", version
 
 # Billing v7
 billing-ktx = { group = "com.android.billingclient", name = "billing-ktx", version.ref = "billing" }
+
+# Credential Manager & Google Identity Authorization (drive.appdata)
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 
 # Background & Location
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }

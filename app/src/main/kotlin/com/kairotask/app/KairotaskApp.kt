@@ -1,8 +1,6 @@
 package com.kairotask.app
 
 import android.app.Application
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
@@ -10,10 +8,17 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.kairotask.app.core.billing.BillingManager
+import com.kairotask.app.core.database.KairotaskRepository
 import com.kairotask.app.core.security.AppLockLifecycleObserver
 import com.kairotask.app.notification.KairotaskNotificationManager
+import com.kairotask.app.widget.WidgetRefreshHelper
 import com.kairotask.app.worker.ContextSyncWorker
+import com.kairotask.app.worker.DriveSyncWorker
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -24,6 +29,9 @@ class KairotaskApp : Application(), Configuration.Provider {
     @Inject lateinit var appLockLifecycleObserver: AppLockLifecycleObserver
     @Inject lateinit var billingManager: BillingManager
     @Inject lateinit var notificationManager: KairotaskNotificationManager
+    @Inject lateinit var repository: KairotaskRepository
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -46,6 +54,28 @@ class KairotaskApp : Application(), Configuration.Provider {
 
         // Schedule resilient periodic background context evaluation via WorkManager
         scheduleContextSyncWorker()
+
+        // Observe all local SQLCipher mutations to keep Glance widgets fresh and
+        // enqueue debounced Zero-Knowledge Google Drive Sync when opted in under Pro.
+        observeLocalMutations()
+    }
+
+    private fun observeLocalMutations() {
+        appScope.launch {
+            repository.localMutationsFlow.collect {
+                WidgetRefreshHelper.refreshAll(this@KairotaskApp)
+
+                if (billingManager.entitlementState.value.isPro) {
+                    val settings = runCatching { repository.getSettings() }.getOrNull()
+                    if (settings?.driveSyncEnabled == true) {
+                        DriveSyncWorker.enqueueDebounced(
+                            context = this@KairotaskApp,
+                            allowMobileData = settings.driveSyncAllowMobileData
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun scheduleContextSyncWorker() {

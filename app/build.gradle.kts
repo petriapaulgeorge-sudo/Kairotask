@@ -66,6 +66,7 @@ dependencies {
     implementation(project(":core:billing"))
     implementation(project(":core:engine"))
     implementation(project(":core:map"))
+    implementation(project(":core:sync"))
     implementation(project(":core:ui"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:dashboard"))
@@ -73,6 +74,7 @@ dependencies {
     implementation(project(":feature:map"))
     implementation(project(":feature:system"))
     implementation(project(":feature:stats"))
+    implementation(project(":feature:birthdays"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

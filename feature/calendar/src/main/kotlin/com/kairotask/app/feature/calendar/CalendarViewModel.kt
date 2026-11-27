@@ -3,6 +3,7 @@ package com.kairotask.app.feature.calendar
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kairotask.app.core.database.KairotaskRepository
+import com.kairotask.app.core.engine.BirthdaySyncManager
 import com.kairotask.app.core.engine.RecurrenceCalculator
 import com.kairotask.app.core.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +22,12 @@ enum class CalendarViewMode(val label: String) {
     WEEK("Week"),
     AGENDA("Agenda")
 }
+
+data class CalendarDayDots(
+    val hasTimeReminder: Boolean = false,
+    val hasBirthday: Boolean = false,
+    val hasContextOrRecurring: Boolean = false
+)
 
 sealed interface TimelineSlotItem {
     val sortMinuteOfDay: Int
@@ -48,6 +55,8 @@ data class CalendarUiState(
     val myDayTimelineSlots: List<TimelineSlotItem> = emptyList(),
     val completedTodayIds: Set<String> = emptySet(),
     val projectedTasksByDate: Map<LocalDate, List<Task>> = emptyMap(),
+    val birthdaysByDate: Map<LocalDate, List<Birthday>> = emptyMap(),
+    val dayDotsByDate: Map<LocalDate, CalendarDayDots> = emptyMap(),
     val contextOnlyTasks: List<Task> = emptyList(),
     val completions: List<TaskCompletionRecord> = emptyList()
 )
@@ -61,29 +70,79 @@ class CalendarViewModel @Inject constructor(
     private val selectedDate = MutableStateFlow(LocalDate.now())
     private val visibleMonth = MutableStateFlow(YearMonth.now())
 
-    val uiState: StateFlow<CalendarUiState> = combine(
+    private val repoFlow = combine(
         repository.tasksFlow,
         repository.placesFlow,
         repository.completionsFlow,
+        repository.birthdaysFlow
+    ) { tasks, places, completions, birthdays ->
+        CalendarDataBundle(tasks, places, completions, birthdays)
+    }
+
+    val uiState: StateFlow<CalendarUiState> = combine(
+        repoFlow,
         viewMode,
-        combine(selectedDate, visibleMonth) { d, m -> d to m }
-    ) { tasks, places, completions, mode, (date, month) ->
+        selectedDate,
+        visibleMonth
+    ) { bundle, mode, date, month ->
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
         val start = month.atDay(1).minusDays(7)
         val end = month.atEndOfMonth().plusDays(14)
-        val projected = RecurrenceCalculator.projectTasksByDate(tasks, start, end, zone)
-        val contextOnly = tasks.filter { it.dueAtEpochMs == null && it.triggerRule != null }
+        val projected = RecurrenceCalculator.projectTasksByDate(bundle.tasks, start, end, zone)
+        val contextOnly = bundle.tasks.filter { it.dueAtEpochMs == null && it.triggerRule != null }
 
-        val completedTodayIds = completions
-            .filter { Instant.ofEpochMilli(it.completedAtEpochMs).atZone(zone).toLocalDate() == today }
+        // Map birthdays onto effective dates across the visible range (handles Feb 29 leap year safely!)
+        val birthdaysByDate = mutableMapOf<LocalDate, MutableList<Birthday>>()
+        val years = setOf(start.year, end.year)
+        for (b in bundle.birthdays) {
+            for (y in years) {
+                val eff = BirthdaySyncManager.effectiveBirthdayInYear(b.birthMonth, b.birthDay, y)
+                if (!eff.isBefore(start) && !eff.isAfter(end)) {
+                    birthdaysByDate.getOrPut(eff) { mutableListOf() }.add(b)
+                }
+            }
+        }
+
+        // Compute up to 3 color-coded indicator dots per date:
+        // Sapphire = time reminders, Emerald = birthdays, Amber-Gold = location/car context & projected recurrences
+        val dotsMap = mutableMapOf<LocalDate, CalendarDayDots>()
+        val allDates = (projected.keys + birthdaysByDate.keys).toSet()
+        for (d in allDates) {
+            val dayTasks = projected[d].orEmpty()
+            val hasTime = dayTasks.any { it.dueAtEpochMs != null && it.triggerRule == null } ||
+                dayTasks.any { t ->
+                    t.triggerRule?.allConditions().orEmpty().any {
+                        it is TriggerCondition.ExactTime || it is TriggerCondition.TimeWindow
+                    }
+                }
+            val hasContext = dayTasks.any { t ->
+                t.recurrence != null || t.triggerRule?.allConditions().orEmpty().any {
+                    it is TriggerCondition.LocationArrive ||
+                        it is TriggerCondition.LocationLeave ||
+                        it is TriggerCondition.LocationDwell ||
+                        it is TriggerCondition.CarEnter ||
+                        it is TriggerCondition.CarExit ||
+                        it is TriggerCondition.EnRouteCorridor ||
+                        it is TriggerCondition.SolarEvent
+                }
+            }
+            val hasBday = !birthdaysByDate[d].isNullOrEmpty()
+            dotsMap[d] = CalendarDayDots(
+                hasTimeReminder = hasTime,
+                hasBirthday = hasBday,
+                hasContextOrRecurring = hasContext
+            )
+        }
+
+        val completedForDateIds = bundle.completions
+            .filter { Instant.ofEpochMilli(it.completedAtEpochMs).atZone(zone).toLocalDate() == date }
             .map { it.taskId }
             .toSet()
 
         val (anytimeToday, timelineSlots) = buildMyDayHybridTimeline(
-            tasks = tasks,
-            placesById = places.associateBy { it.id },
-            today = today,
+            tasks = bundle.tasks,
+            placesById = bundle.places.associateBy { it.id },
+            targetDate = date,
             zone = zone
         )
 
@@ -93,10 +152,12 @@ class CalendarViewModel @Inject constructor(
             visibleMonth = month,
             anytimeTodayTasks = anytimeToday,
             myDayTimelineSlots = timelineSlots,
-            completedTodayIds = completedTodayIds,
+            completedTodayIds = completedForDateIds,
             projectedTasksByDate = projected,
+            birthdaysByDate = birthdaysByDate,
+            dayDotsByDate = dotsMap,
             contextOnlyTasks = contextOnly,
-            completions = completions
+            completions = bundle.completions
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
@@ -107,6 +168,12 @@ class CalendarViewModel @Inject constructor(
     fun selectDate(date: LocalDate) {
         selectedDate.value = date
         visibleMonth.value = YearMonth.from(date)
+    }
+
+    fun openDayTimeline(date: LocalDate) {
+        selectedDate.value = date
+        visibleMonth.value = YearMonth.from(date)
+        viewMode.value = CalendarViewMode.MY_DAY
     }
 
     fun shiftMonth(delta: Long) {
@@ -152,7 +219,7 @@ class CalendarViewModel @Inject constructor(
     private fun buildMyDayHybridTimeline(
         tasks: List<Task>,
         placesById: Map<String, SmartPlace>,
-        today: LocalDate,
+        targetDate: LocalDate,
         zone: ZoneId
     ): Pair<List<Task>, List<TimelineSlotItem>> {
         val visibleTasks = tasks.filter { it.status != TaskStatus.ARCHIVED }
@@ -169,13 +236,11 @@ class CalendarViewModel @Inject constructor(
             val dueMs = task.dueAtEpochMs
             val conds = task.triggerRule?.allConditions().orEmpty()
 
-            // Flexible "Anytime Today": To-Do items or tasks without a clock hour / context anchor
             if (task.isTodo) {
                 anytimeToday += task
                 continue
             }
 
-            // Check if bound to specific context bucket first
             val placedInContext = when {
                 conds.any { it is TriggerCondition.CarEnter || it is TriggerCondition.CarExit } -> {
                     commuteCar += task
@@ -216,7 +281,7 @@ class CalendarViewModel @Inject constructor(
 
             if (!placedInContext && dueMs != null) {
                 val zdt = Instant.ofEpochMilli(dueMs).atZone(zone)
-                if (zdt.toLocalDate() == today || zdt.toLocalDate().isBefore(today)) {
+                if (zdt.toLocalDate() == targetDate || (targetDate == LocalDate.now(zone) && zdt.toLocalDate().isBefore(targetDate))) {
                     val time = zdt.toLocalTime()
                     if (time == LocalTime.MIDNIGHT) {
                         anytimeToday += task
@@ -235,51 +300,28 @@ class CalendarViewModel @Inject constructor(
         }
 
         if (morningHome.isNotEmpty()) {
-            slots += TimelineSlotItem.ContextGroupBlock(
-                sortMinuteOfDay = 8 * 60,
-                timeLabel = "08:00",
-                groupTitle = "Morning @Home",
-                contextGlyph = "🏠",
-                tasks = morningHome
-            )
+            slots += TimelineSlotItem.ContextGroupBlock(8 * 60, "08:00", "Morning @Home", "🏠", morningHome)
         }
         if (commuteCar.isNotEmpty()) {
-            slots += TimelineSlotItem.ContextGroupBlock(
-                sortMinuteOfDay = 8 * 60 + 45,
-                timeLabel = "08:45",
-                groupTitle = "Commute @Car",
-                contextGlyph = "🚗",
-                tasks = commuteCar
-            )
+            slots += TimelineSlotItem.ContextGroupBlock(8 * 60 + 45, "08:45", "Commute @Car", "🚗", commuteCar)
         }
         if (atWork.isNotEmpty()) {
-            slots += TimelineSlotItem.ContextGroupBlock(
-                sortMinuteOfDay = 10 * 60,
-                timeLabel = "10:00",
-                groupTitle = "At @Work",
-                contextGlyph = "💼",
-                tasks = atWork
-            )
+            slots += TimelineSlotItem.ContextGroupBlock(10 * 60, "10:00", "At @Work", "💼", atWork)
         }
         if (enRouteErrands.isNotEmpty()) {
-            slots += TimelineSlotItem.ContextGroupBlock(
-                sortMinuteOfDay = 17 * 60 + 30,
-                timeLabel = "17:30",
-                groupTitle = "En-Route @Market & Errands",
-                contextGlyph = "📍",
-                tasks = enRouteErrands
-            )
+            slots += TimelineSlotItem.ContextGroupBlock(17 * 60 + 30, "17:30", "En-Route @Market & Errands", "📍", enRouteErrands)
         }
         if (eveningHome.isNotEmpty()) {
-            slots += TimelineSlotItem.ContextGroupBlock(
-                sortMinuteOfDay = 19 * 60,
-                timeLabel = "19:00",
-                groupTitle = "Evening @Home • Sunset",
-                contextGlyph = "🌅",
-                tasks = eveningHome
-            )
+            slots += TimelineSlotItem.ContextGroupBlock(19 * 60, "19:00", "Evening @Home • Sunset", "🌅", eveningHome)
         }
 
         return anytimeToday to slots.sortedBy { it.sortMinuteOfDay }
     }
+
+    private data class CalendarDataBundle(
+        val tasks: List<Task>,
+        val places: List<SmartPlace>,
+        val completions: List<TaskCompletionRecord>,
+        val birthdays: List<Birthday>
+    )
 }

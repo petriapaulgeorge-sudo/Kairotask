@@ -34,6 +34,7 @@ class BillingManager(
 
     private val _state = MutableStateFlow(hydrateFromOfflineCache())
     val state: StateFlow<BillingState> = _state.asStateFlow()
+    val entitlementState: StateFlow<BillingState> = state
 
     private fun hydrateFromOfflineCache(): BillingState {
         val now = clock()

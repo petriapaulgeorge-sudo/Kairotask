@@ -10,8 +10,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,6 +33,7 @@ import com.kairotask.app.core.ui.billing.ProPaywallScreen
 import com.kairotask.app.core.ui.security.AuthLockScreen
 import com.kairotask.app.core.ui.theme.KairotaskColors
 import com.kairotask.app.core.ui.theme.KairotaskTheme
+import com.kairotask.app.feature.birthdays.BirthdaysScreen
 import com.kairotask.app.feature.calendar.CalendarScreen
 import com.kairotask.app.feature.dashboard.DashboardScreen
 import com.kairotask.app.feature.map.MapPlacesScreen
@@ -37,6 +41,7 @@ import com.kairotask.app.feature.onboarding.OnboardingScreen
 import com.kairotask.app.feature.stats.StatsScreen
 import com.kairotask.app.feature.system.SystemScreen
 import com.kairotask.app.nfc.NfcAnchorManager
+import com.kairotask.app.voice.VoiceCaptureActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -69,6 +74,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var nfcAnchorManager: NfcAnchorManager
 
     private val openQuickAddSignal = MutableStateFlow(false)
+    private val openWalkToCarSignal = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -82,10 +88,16 @@ class MainActivity : FragmentActivity() {
             val billingState by billingManager.state.collectAsStateWithLifecycle()
             val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val quickAddPending by openQuickAddSignal.collectAsStateWithLifecycle()
+            val walkToCarPending by openWalkToCarSignal.collectAsStateWithLifecycle()
 
             var showPaywall by remember { mutableStateOf(false) }
             var showStats by remember { mutableStateOf(false) }
+            var showBirthdays by remember { mutableStateOf(false) }
             var sensitiveScreenActive by remember { mutableStateOf(false) }
+
+            val launchVoiceCapture: () -> Unit = {
+                startActivity(Intent(this@MainActivity, VoiceCaptureActivity::class.java))
+            }
 
             KairotaskTheme(
                 themeMode = settings?.themeMode ?: AppThemeMode.SYSTEM,
@@ -133,6 +145,10 @@ class MainActivity : FragmentActivity() {
                         StatsScreen(onBack = { showStats = false })
                     }
 
+                    showBirthdays -> {
+                        BirthdaysScreen(onBack = { showBirthdays = false })
+                    }
+
                     settings != null && !settings!!.onboardingCompleted -> {
                         OnboardingScreen(
                             onFinished = {
@@ -144,10 +160,14 @@ class MainActivity : FragmentActivity() {
                     settings != null -> {
                         MainFourTabShell(
                             quickAddPending = quickAddPending,
+                            walkToCarPending = walkToCarPending,
                             onTriggerQuickAdd = { openQuickAddSignal.value = true },
                             onQuickAddHandled = { openQuickAddSignal.value = false },
+                            onWalkToCarHandled = { openWalkToCarSignal.value = false },
+                            onLaunchVoiceCapture = launchVoiceCapture,
                             onOpenProPaywall = { showPaywall = true },
                             onOpenStats = { showStats = true },
+                            onOpenBirthdays = { showBirthdays = true },
                             onSensitiveScreenChanged = { sensitiveScreenActive = it }
                         )
                     }
@@ -170,6 +190,9 @@ class MainActivity : FragmentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_QUICK_ADD, false)) {
             openQuickAddSignal.value = true
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_WALK_TO_CAR, false)) {
+            openWalkToCarSignal.value = true
+        }
         if (nfcAnchorManager.isNfcIntent(intent)) {
             lifecycleScope.launch {
                 nfcAnchorManager.handleNfcIntent(intent)
@@ -179,39 +202,67 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_OPEN_QUICK_ADD = "com.kairotask.app.EXTRA_OPEN_QUICK_ADD"
+        const val EXTRA_OPEN_WALK_TO_CAR = "com.kairotask.app.EXTRA_OPEN_WALK_TO_CAR"
     }
 }
 
 @Composable
 private fun MainFourTabShell(
     quickAddPending: Boolean,
+    walkToCarPending: Boolean,
     onTriggerQuickAdd: () -> Unit,
     onQuickAddHandled: () -> Unit,
+    onWalkToCarHandled: () -> Unit,
+    onLaunchVoiceCapture: () -> Unit,
     onOpenProPaywall: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenBirthdays: () -> Unit,
     onSensitiveScreenChanged: (Boolean) -> Unit
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
+    // Deep-link from Parking Meter Glance widget "Walk to Car" straight into Map tab
+    LaunchedEffect(walkToCarPending) {
+        if (walkToCarPending && currentRoute != KairoTab.MAP.route) {
+            navController.navigate(KairoTab.MAP.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (currentRoute != KairoTab.HERE_NOW.route) {
-                        navController.navigate(KairoTab.HERE_NOW.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                    onTriggerQuickAdd()
-                },
-                containerColor = KairotaskColors.ElectricIndigo,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Quick Capture Task")
+                SmallFloatingActionButton(
+                    onClick = onLaunchVoiceCapture,
+                    containerColor = KairotaskColors.KairosAmber,
+                    contentColor = Color(0xFF0B1120)
+                ) {
+                    Icon(Icons.Rounded.Mic, contentDescription = "Instant Voice Task")
+                }
+                FloatingActionButton(
+                    onClick = {
+                        if (currentRoute != KairoTab.HERE_NOW.route) {
+                            navController.navigate(KairoTab.HERE_NOW.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        onTriggerQuickAdd()
+                    },
+                    containerColor = KairotaskColors.ElectricIndigo,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Quick Capture Task")
+                }
             }
         },
         bottomBar = {
@@ -246,14 +297,23 @@ private fun MainFourTabShell(
                     onQuickAddHandled = onQuickAddHandled,
                     onOpenProPaywall = onOpenProPaywall,
                     onOpenStats = onOpenStats,
+                    onOpenBirthdays = onOpenBirthdays,
+                    onLaunchVoiceCapture = onLaunchVoiceCapture,
                     onSensitiveScreenChanged = onSensitiveScreenChanged
                 )
             }
             composable(KairoTab.CALENDAR.route) {
-                CalendarScreen(onOpenStats = onOpenStats)
+                CalendarScreen(
+                    onOpenStats = onOpenStats,
+                    onOpenBirthdays = onOpenBirthdays
+                )
             }
             composable(KairoTab.MAP.route) {
-                MapPlacesScreen(onOpenProPaywall = onOpenProPaywall)
+                MapPlacesScreen(
+                    onOpenProPaywall = onOpenProPaywall,
+                    openWalkToCarTrigger = walkToCarPending,
+                    onWalkToCarHandled = onWalkToCarHandled
+                )
             }
             composable(KairoTab.SYSTEM.route) {
                 SystemScreen(

@@ -100,6 +100,8 @@ class PinSecurityManager(
     private val _state = MutableStateFlow(loadStateFromStore())
     val state: StateFlow<SecurityUiState> = _state.asStateFlow()
 
+    fun isAppLockEnabled(): Boolean = _state.value.isAppLockEnabled
+
     private fun loadStateFromStore(): SecurityUiState {
         val enabled = store.getBoolean(KEY_APP_LOCK_ENABLED, false)
         val timeoutName = store.getString(KEY_AUTO_LOCK_TIMEOUT)

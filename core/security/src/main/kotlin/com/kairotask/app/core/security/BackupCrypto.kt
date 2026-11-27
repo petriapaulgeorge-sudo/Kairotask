@@ -15,12 +15,13 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class VaultBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
     val tasks: List<Task>,
     val places: List<SmartPlace>,
     val carProfiles: List<CarBluetoothProfile>,
     val nfcTags: List<NfcTagAnchor>,
+    val birthdays: List<Birthday> = emptyList(),
     val settings: GlobalAutomationSettings
 )
 

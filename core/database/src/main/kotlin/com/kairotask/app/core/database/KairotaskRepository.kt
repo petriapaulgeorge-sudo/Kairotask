@@ -8,8 +8,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Unified zero-cloud encrypted repository automatically scoped to the active SQLCipher database
+ * Unified encrypted repository automatically scoped to the active SQLCipher database
  * (`kairotask_vault.db` in Primary Mode, `decoy_vault.db` in Duress/Decoy Mode).
+ * Emits [localMutationsFlow] on local writes so Glance widgets and debounced DriveSyncWorker refresh.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
@@ -18,6 +19,19 @@ class KairotaskRepository @Inject constructor(
 ) {
     private val dbFlow: Flow<KairotaskDatabase> = sessionManager.activeDatabaseFlow
     private fun db(): KairotaskDatabase = sessionManager.getActiveDatabase()
+
+    private val _localMutationsFlow = MutableSharedFlow<Long>(extraBufferCapacity = 16)
+    val localMutationsFlow: SharedFlow<Long> = _localMutationsFlow.asSharedFlow()
+
+    @Volatile
+    var lastLocalMutationEpochMs: Long = 0L
+        private set
+
+    private fun notifyMutation() {
+        val now = System.currentTimeMillis()
+        lastLocalMutationEpochMs = now
+        _localMutationsFlow.tryEmit(now)
+    }
 
     val tasksFlow: Flow<List<Task>> = dbFlow.flatMapLatest { db ->
         db.taskDao().observeAll().map { list -> list.map { it.toDomain() } }
@@ -47,41 +61,98 @@ class KairotaskRepository @Inject constructor(
         db.taskCompletionDao().observeAll().map { list -> list.map { it.toDomain() } }
     }
 
+    val birthdaysFlow: Flow<List<Birthday>> = dbFlow.flatMapLatest { db ->
+        db.birthdayDao().observeAll().map { list -> list.map { it.toDomain() } }
+    }
+
     val settingsFlow: Flow<GlobalAutomationSettings> = dbFlow.flatMapLatest { db ->
         db.appConfigDao().observe().map { it?.settings ?: GlobalAutomationSettings() }
     }
 
     suspend fun getAllTasks(): List<Task> = db().taskDao().getAll().map { it.toDomain() }
     suspend fun getTaskById(id: String): Task? = db().taskDao().getById(id)?.toDomain()
-    suspend fun upsertTask(task: Task) = db().taskDao().upsert(task.toEntity())
-    suspend fun deleteTask(id: String) = db().taskDao().deleteById(id)
+    suspend fun upsertTask(task: Task) {
+        db().taskDao().upsert(task.toEntity())
+        notifyMutation()
+    }
+    suspend fun deleteTask(id: String) {
+        db().taskDao().deleteById(id)
+        notifyMutation()
+    }
 
     suspend fun getAllPlaces(): List<SmartPlace> = db().smartPlaceDao().getAll().map { it.toDomain() }
     suspend fun getPlaceById(id: String): SmartPlace? = db().smartPlaceDao().getById(id)?.toDomain()
     suspend fun getPlaceCount(): Int = db().smartPlaceDao().count()
-    suspend fun upsertPlace(place: SmartPlace) = db().smartPlaceDao().upsert(place.toEntity())
-    suspend fun deletePlace(id: String) = db().smartPlaceDao().deleteById(id)
+    suspend fun upsertPlace(place: SmartPlace) {
+        db().smartPlaceDao().upsert(place.toEntity())
+        notifyMutation()
+    }
+    suspend fun deletePlace(id: String) {
+        db().smartPlaceDao().deleteById(id)
+        notifyMutation()
+    }
 
     suspend fun getAllCarProfiles(): List<CarBluetoothProfile> = db().carProfileDao().getAll().map { it.toDomain() }
-    suspend fun upsertCarProfile(profile: CarBluetoothProfile) = db().carProfileDao().upsert(profile.toEntity())
-    suspend fun deleteCarProfile(id: String) = db().carProfileDao().deleteById(id)
+    suspend fun upsertCarProfile(profile: CarBluetoothProfile) {
+        db().carProfileDao().upsert(profile.toEntity())
+        notifyMutation()
+    }
+    suspend fun deleteCarProfile(id: String) {
+        db().carProfileDao().deleteById(id)
+        notifyMutation()
+    }
 
     suspend fun getAllNfcTags(): List<NfcTagAnchor> = db().nfcTagDao().getAll().map { it.toDomain() }
     suspend fun findNfcTagByUid(uid: String): NfcTagAnchor? = db().nfcTagDao().findByUid(uid)?.toDomain()
-    suspend fun upsertNfcTag(tag: NfcTagAnchor) = db().nfcTagDao().upsert(tag.toEntity())
-    suspend fun deleteNfcTag(id: String) = db().nfcTagDao().deleteById(id)
+    suspend fun upsertNfcTag(tag: NfcTagAnchor) {
+        db().nfcTagDao().upsert(tag.toEntity())
+        notifyMutation()
+    }
+    suspend fun deleteNfcTag(id: String) {
+        db().nfcTagDao().deleteById(id)
+        notifyMutation()
+    }
+
+    suspend fun getAllBirthdays(): List<Birthday> = db().birthdayDao().getAll().map { it.toDomain() }
+    suspend fun getBirthdayById(id: String): Birthday? = db().birthdayDao().getById(id)?.toDomain()
+    suspend fun findBirthdayByLookupKey(lookupKey: String): Birthday? =
+        db().birthdayDao().findByLookupKey(lookupKey)?.toDomain()
+    suspend fun upsertBirthday(birthday: Birthday) {
+        db().birthdayDao().upsert(birthday.toEntity())
+        notifyMutation()
+    }
+    suspend fun upsertBirthdays(list: List<Birthday>) {
+        db().birthdayDao().upsertAll(list.map { it.toEntity() })
+        notifyMutation()
+    }
+    suspend fun deleteBirthday(id: String) {
+        db().birthdayDao().deleteById(id)
+        notifyMutation()
+    }
+    suspend fun markBirthdayWished(birthdayId: String, year: Int) {
+        val current = getBirthdayById(birthdayId) ?: return
+        db().birthdayDao().upsert(current.copy(lastWishedYear = year).toEntity())
+        notifyMutation()
+    }
 
     suspend fun getActiveParkingPin(): ParkingPin? = db().parkingPinDao().getActivePin()?.toDomain()
     suspend fun saveActiveParkingPin(pin: ParkingPin) {
         db().parkingPinDao().deactivateAll()
         db().parkingPinDao().upsert(pin.copy(isActive = true).toEntity())
+        notifyMutation()
     }
-    suspend fun clearParkingPin() = db().parkingPinDao().deactivateAll()
+    suspend fun clearParkingPin() {
+        db().parkingPinDao().deactivateAll()
+        notifyMutation()
+    }
 
     suspend fun recordAuditEntry(entry: TriggerAuditEntry) = db().triggerAuditDao().insert(entry.toEntity())
     suspend fun clearAuditLogs() = db().triggerAuditDao().clearAll()
 
-    suspend fun recordCompletion(record: TaskCompletionRecord) = db().taskCompletionDao().insert(record.toEntity())
+    suspend fun recordCompletion(record: TaskCompletionRecord) {
+        db().taskCompletionDao().insert(record.toEntity())
+        notifyMutation()
+    }
 
     suspend fun getSettings(): GlobalAutomationSettings =
         db().appConfigDao().get()?.settings ?: GlobalAutomationSettings()
@@ -89,6 +160,7 @@ class KairotaskRepository @Inject constructor(
     suspend fun updateSettings(transform: (GlobalAutomationSettings) -> GlobalAutomationSettings) {
         val current = getSettings()
         db().appConfigDao().upsert(AppConfigEntity(id = 1, settings = transform(current)))
+        notifyMutation()
     }
 
     suspend fun loadDemoSeedData() {
@@ -99,6 +171,7 @@ class KairotaskRepository @Inject constructor(
         db().parkingPinDao().deactivateAll()
         db().parkingPinDao().upsert(SeedDataProvider.demoParkingPin(now).toEntity())
         db().taskDao().upsertAll(SeedDataProvider.demoTasks(now).map { it.toEntity() })
+        db().birthdayDao().upsertAll(SeedDataProvider.demoBirthdays().map { it.toEntity() })
         db().triggerAuditDao().insertAll(SeedDataProvider.demoAuditLogs(now).map { it.toEntity() })
         db().taskCompletionDao().insertAll(SeedDataProvider.demoCompletions(now).map { it.toEntity() })
         updateSettings { it.copy(demoSeedLoaded = true) }
@@ -109,6 +182,7 @@ class KairotaskRepository @Inject constructor(
         db().smartPlaceDao().deleteAll()
         db().carProfileDao().deleteAll()
         db().nfcTagDao().deleteAll()
+        db().birthdayDao().deleteAll()
         db().parkingPinDao().deactivateAll()
         db().triggerAuditDao().clearAll()
         updateSettings { it.copy(demoSeedLoaded = false) }
@@ -119,6 +193,7 @@ class KairotaskRepository @Inject constructor(
         places = getAllPlaces(),
         carProfiles = getAllCarProfiles(),
         nfcTags = getAllNfcTags(),
+        birthdays = getAllBirthdays(),
         settings = getSettings()
     )
 
@@ -126,7 +201,9 @@ class KairotaskRepository @Inject constructor(
         db().smartPlaceDao().upsertAll(payload.places.map { it.toEntity() })
         db().carProfileDao().upsertAll(payload.carProfiles.map { it.toEntity() })
         db().nfcTagDao().upsertAll(payload.nfcTags.map { it.toEntity() })
+        db().birthdayDao().upsertAll(payload.birthdays.map { it.toEntity() })
         db().taskDao().upsertAll(payload.tasks.map { it.toEntity() })
         db().appConfigDao().upsert(AppConfigEntity(id = 1, settings = payload.settings))
+        notifyMutation()
     }
 }

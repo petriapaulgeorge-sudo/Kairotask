@@ -3,88 +3,340 @@ package com.kairotask.app.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.*
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import com.kairotask.app.MainActivity
+import com.kairotask.app.R
 import com.kairotask.app.core.database.KairotaskRepository
-import com.kairotask.app.core.model.TaskStatus
+import com.kairotask.app.core.engine.*
+import com.kairotask.app.core.model.*
+import com.kairotask.app.core.security.PinSecurityManager
+import com.kairotask.app.voice.VoiceCaptureActivity
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface WidgetEntryPoint {
     fun repository(): KairotaskRepository
+    fun pinSecurityManager(): PinSecurityManager
 }
 
-private val WidgetObsidianBg = ColorProvider(Color(0xFF0B1120))
-private val WidgetIndigoAccent = ColorProvider(Color(0xFF4F46E5))
-private val WidgetAmberAccent = ColorProvider(Color(0xFFF59E0B))
-private val WidgetMintAccent = ColorProvider(Color(0xFF10B981))
-private val WidgetTextWhite = ColorProvider(Color(0xFFF8FAFC))
-private val WidgetTextMuted = ColorProvider(Color(0xFF94A3B8))
+private val WidgetTaskIdKey = ActionParameters.Key<String>("kairotask_widget_task_id")
+
+private val SapphirePrimary = ColorProvider(day = Color(0xFF3730A3), night = Color(0xFF312E81))
+private val SapphireTileBg = ColorProvider(day = Color(0xFFEEF2FF), night = Color(0xFF1E293B))
+private val AmoledSurfaceBg = ColorProvider(day = Color(0xFFF8FAFC), night = Color(0xFF000000))
+private val ObsidianSurfaceBg = ColorProvider(day = Color(0xFFF8FAFC), night = Color(0xFF0B1120))
+private val CardRowBg = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF131C31))
+private val AmoledRowBg = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF0E1320))
+private val AmberGold = ColorProvider(day = Color(0xFFD97706), night = Color(0xFFF59E0B))
+private val EmeraldMint = ColorProvider(day = Color(0xFF059669), night = Color(0xFF10B981))
+private val UrgentCoral = ColorProvider(day = Color(0xFFDC2626), night = Color(0xFFF87171))
+private val PrimaryText = ColorProvider(day = Color(0xFF0F172A), night = Color(0xFFF8FAFC))
+private val MutedText = ColorProvider(day = Color(0xFF475569), night = Color(0xFF94A3B8))
+private val WhiteText = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))
 
 /**
- * Widget 1: "Here & Now Tasks" Home Screen Glance Widget.
- * Never leaks private task titles onto the home screen.
+ * Triggers an immediate Jetpack Glance refresh across all 3 Kairotask home-screen widgets
+ * whenever tasks, smart places, car Bluetooth state, or parking pins mutate.
+ */
+object WidgetRefreshHelper {
+    suspend fun refreshAll(context: Context) {
+        val appContext = context.applicationContext
+        runCatching { HereAndNowWidget().updateAll(appContext) }
+        runCatching { QuickCaptureWidget().updateAll(appContext) }
+        runCatching { ParkingMeterWidget().updateAll(appContext) }
+    }
+}
+
+/**
+ * Direct 1-tap task check-off ActionCallback executed right from the "Here & Now" widget.
+ */
+class CompleteTaskWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        val taskId = parameters[WidgetTaskIdKey] ?: return
+        val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+        val repo = entryPoint.repository()
+        val task = repo.getTaskById(taskId) ?: return
+        val now = System.currentTimeMillis()
+        val updated = RecurrenceCalculator.completeTask(task, now)
+        repo.upsertTask(updated)
+        repo.recordCompletion(
+            TaskCompletionRecord(
+                taskId = task.id,
+                taskTitle = task.title,
+                completedAtEpochMs = now,
+                contextSummary = "Completed from Here & Now Widget"
+            )
+        )
+        WidgetRefreshHelper.refreshAll(context)
+    }
+}
+
+/**
+ * Widget 1: "Here & Now" Context Widget (Resizable 4x2 / 4x3).
+ * Mirrors Tab 1 DashboardPrioritizer (showing @Car tasks when in car, active Smart Place tasks,
+ * or today's top reminders), supports direct 1-tap check-off via [CompleteTaskWidgetAction],
+ * quick `+` add button, and strict privacy masking when App Lock is enabled or task.isPrivate.
  */
 class HereAndNowWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(250.dp, 110.dp),
+            DpSize(250.dp, 200.dp)
+        )
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java).repository()
-        val tasks = runCatching {
-            repo.getAllTasks()
-                .filter { it.status == TaskStatus.ACTIVE }
-                .take(4)
-        }.getOrDefault(emptyList())
+        val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+        val repo = entryPoint.repository()
+        val pinSecurityManager = entryPoint.pinSecurityManager()
+
+        val settings = runCatching { repo.getSettings() }.getOrDefault(GlobalAutomationSettings())
+        val allTasks = runCatching { repo.getAllTasks() }.getOrDefault(emptyList())
+        val places = runCatching { repo.getAllPlaces() }.getOrDefault(emptyList())
+        val cars = runCatching { repo.getAllCarProfiles() }.getOrDefault(emptyList())
+
+        val connectedCar = cars.firstOrNull { it.isConnected }
+        val activePlace = places.firstOrNull { it.isCurrentlyInside }
+        val nowMs = System.currentTimeMillis()
+        val ldt = LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), ZoneId.systemDefault())
+        val snapshot = ContextSnapshot(
+            nowEpochMs = nowMs,
+            minuteOfDay = ldt.hour * 60 + ldt.minute,
+            dayOfWeekIso = ldt.dayOfWeek.value,
+            dayOfYear = ldt.dayOfYear,
+            places = places.associateBy { it.id },
+            placePresence = places.associate {
+                it.id to PlacePresenceState(
+                    placeId = it.id,
+                    isInside = it.isCurrentlyInside,
+                    enteredAtEpochMs = it.lastEnteredAtEpochMs,
+                    exitedAtEpochMs = it.lastExitedAtEpochMs,
+                    visitCount = it.visitCount
+                )
+            },
+            carState = CarSessionState(connectedProfileId = connectedCar?.id),
+            globalSettings = settings
+        )
+
+        val prioritized = DashboardPrioritizer.rank(allTasks, snapshot)
+        val appLockEnabled = runCatching { pinSecurityManager.isAppLockEnabled() }.getOrDefault(false)
+        val maskSetting = settings.maskPrivateTasksOnWidgets
+        val contextHeader = when {
+            connectedCar != null -> "🚗 @Car • ${connectedCar.name}"
+            activePlace != null -> "📍 @${activePlace.name}"
+            else -> "⚡ Here & Now"
+        }
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val quickAddIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_QUICK_ADD, true)
+        }
+        val voiceIntent = Intent(context, VoiceCaptureActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+
+        val surfaceBg = if (settings.amoledPitchBlack) AmoledSurfaceBg else ObsidianSurfaceBg
+        val rowBg = if (settings.amoledPitchBlack) AmoledRowBg else CardRowBg
 
         provideContent {
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(WidgetObsidianBg)
-                    .cornerRadius(20.dp)
-                    .padding(14.dp)
-                    .clickable(actionStartActivity<MainActivity>())
-            ) {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            val size = LocalSize.current
+            val maxItems = if (size.height >= 175.dp) 5 else 3
+            val visibleTasks = prioritized.take(maxItems)
+
+            GlanceTheme {
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .background(surfaceBg)
+                        .cornerRadius(22.dp)
+                        .padding(12.dp)
                 ) {
-                    Text(
-                        text = "Kairotask • Here & Now",
-                        style = TextStyle(color = WidgetAmberAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    )
-                }
-                Spacer(GlanceModifier.height(8.dp))
-                if (tasks.isEmpty()) {
-                    Text(
-                        text = "All clear in current context",
-                        style = TextStyle(color = WidgetTextMuted, fontSize = 12.sp)
-                    )
-                } else {
-                    tasks.forEach { task ->
-                        val label = if (task.isPrivate) "🔒 Private Vault Task" else "${task.emoji} ${task.title}"
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            style = TextStyle(color = WidgetTextWhite, fontSize = 13.sp),
-                            modifier = GlanceModifier.padding(vertical = 2.dp)
-                        )
+                    // Header row: active context pill + quick mic + quick add (+)
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .clickable(actionStartActivity(openAppIntent))
+                        ) {
+                            Text(
+                                text = contextHeader,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = AmberGold,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                text = "${prioritized.size} active in context",
+                                maxLines = 1,
+                                style = TextStyle(color = MutedText, fontSize = 10.sp)
+                            )
+                        }
+
+                        Box(
+                            modifier = GlanceModifier
+                                .size(30.dp)
+                                .background(SapphireTileBg)
+                                .cornerRadius(15.dp)
+                                .clickable(actionStartActivity(voiceIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "🎙",
+                                style = TextStyle(fontSize = 13.sp)
+                            )
+                        }
+
+                        Spacer(GlanceModifier.width(6.dp))
+
+                        Box(
+                            modifier = GlanceModifier
+                                .size(30.dp)
+                                .background(SapphirePrimary)
+                                .cornerRadius(15.dp)
+                                .clickable(actionStartActivity(quickAddIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+",
+                                style = TextStyle(
+                                    color = WhiteText,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(GlanceModifier.height(8.dp))
+
+                    if (visibleTasks.isEmpty()) {
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxSize()
+                                .clickable(actionStartActivity(openAppIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "All clear in your current context ✨",
+                                style = TextStyle(color = MutedText, fontSize = 12.sp)
+                            )
+                        }
+                    } else {
+                        visibleTasks.forEach { item ->
+                            val task = item.task
+                            val shouldMask = maskSetting && (appLockEnabled || task.isPrivate)
+                            val displayLabel = if (shouldMask) {
+                                "🔒 Private Task (Tap to unlock)"
+                            } else {
+                                "${task.emoji} ${task.title}"
+                            }
+                            val badge = if (shouldMask) null else item.contextBadges.firstOrNull()
+
+                            Row(
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                                    .background(rowBg)
+                                    .cornerRadius(12.dp)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!shouldMask) {
+                                    Box(
+                                        modifier = GlanceModifier
+                                            .size(22.dp)
+                                            .background(SapphireTileBg)
+                                            .cornerRadius(11.dp)
+                                            .clickable(
+                                                actionRunCallback<CompleteTaskWidgetAction>(
+                                                    actionParametersOf(WidgetTaskIdKey to task.id)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "✓",
+                                            style = TextStyle(
+                                                color = EmeraldMint,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                    }
+                                    Spacer(GlanceModifier.width(8.dp))
+                                }
+
+                                Column(
+                                    modifier = GlanceModifier
+                                        .defaultWeight()
+                                        .clickable(actionStartActivity(openAppIntent))
+                                ) {
+                                    Text(
+                                        text = displayLabel,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            color = if (shouldMask) MutedText else PrimaryText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    )
+                                }
+
+                                if (badge != null) {
+                                    Spacer(GlanceModifier.width(6.dp))
+                                    Text(
+                                        text = badge,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            color = EmeraldMint,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -97,35 +349,41 @@ class HereAndNowWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * Widget 2: "Quick Voice / Text Capture" Glance Widget launching directly into Quick-Add NLP sheet.
+ * Widget 2: Minimalist Quick-Voice Microphone Widget (1x1).
+ * High-contrast Deep Sapphire & Kairos Amber-Gold squircle mic button that launches
+ * [VoiceCaptureActivity] directly in under 300ms for instant hands-free voice task capture.
  */
 class QuickCaptureWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val quickAddIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(MainActivity.EXTRA_OPEN_QUICK_ADD, true)
+        val voiceIntent = Intent(context, VoiceCaptureActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
 
         provideContent {
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(WidgetIndigoAccent)
-                    .cornerRadius(20.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .clickable(actionStartActivity(quickAddIntent)),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = "+ Quick Capture",
-                        style = TextStyle(color = WidgetTextWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = "NLP tags: @Home !high ~10m *private",
-                        style = TextStyle(color = WidgetTextMuted, fontSize = 11.sp),
-                        maxLines = 1
-                    )
+            GlanceTheme {
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .background(SapphirePrimary)
+                        .cornerRadius(28.dp)
+                        .clickable(actionStartActivity(voiceIntent)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_widget_mic),
+                            contentDescription = "Instant Voice Task",
+                            modifier = GlanceModifier.size(30.dp)
+                        )
+                        Text(
+                            text = "Voice",
+                            style = TextStyle(
+                                color = AmberGold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -137,45 +395,110 @@ class QuickCaptureWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * Widget 3: "Parking Meter Timer" Glance Widget showing active Auto-Parking Pin note & countdown.
+ * Widget 3: Auto-Parking & Meter Timer Widget (2x1).
+ * Displays active [ParkingPin] elapsed time, remaining meter countdown (if configured),
+ * and a 1-tap "Walk to Car" button opening the map compass view in [MainActivity].
  */
 class ParkingMeterWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java).repository()
+        val entryPoint = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
+        val repo = entryPoint.repository()
+        val settings = runCatching { repo.getSettings() }.getOrDefault(GlobalAutomationSettings())
         val pin = runCatching { repo.getActiveParkingPin() }.getOrNull()
         val now = System.currentTimeMillis()
-        val remainingMin = pin?.meterExpiresAtEpochMs?.let { ((it - now) / 60_000L).coerceAtLeast(0L) }
+
+        val elapsedMinutes = pin?.let { ((now - it.parkedAtEpochMs) / 60_000L).coerceAtLeast(0L) }
+        val elapsedLabel = elapsedMinutes?.let { mins ->
+            if (mins >= 60L) "Parked ${mins / 60}h ${mins % 60}m ago" else "Parked ${mins}m ago"
+        }
+        val remainingMin = pin?.meterExpiresAtEpochMs?.let { (it - now) / 60_000L }
+
+        val walkToCarIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN_WALK_TO_CAR, true)
+        }
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        val surfaceBg = if (settings.amoledPitchBlack) AmoledSurfaceBg else ObsidianSurfaceBg
 
         provideContent {
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(WidgetObsidianBg)
-                    .cornerRadius(20.dp)
-                    .padding(14.dp)
-                    .clickable(actionStartActivity<MainActivity>())
-            ) {
-                Text(
-                    text = "Parking Meter",
-                    style = TextStyle(color = WidgetAmberAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                )
-                Spacer(GlanceModifier.height(6.dp))
-                if (pin == null) {
-                    Text(
-                        text = "No active parking pin",
-                        style = TextStyle(color = WidgetTextMuted, fontSize = 12.sp)
-                    )
-                } else {
-                    Text(
-                        text = if (remainingMin != null) "${remainingMin} min left" else "Pinned (No timer)",
-                        style = TextStyle(color = WidgetMintAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = pin.floorOrZoneNote.ifBlank { pin.carName },
-                        maxLines = 2,
-                        style = TextStyle(color = WidgetTextWhite, fontSize = 12.sp),
-                        modifier = GlanceModifier.padding(top = 4.dp)
-                    )
+            GlanceTheme {
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .background(surfaceBg)
+                        .cornerRadius(20.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .clickable(actionStartActivity(if (pin != null) walkToCarIntent else openAppIntent)),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = if (pin != null) "🅿️ ${pin.carName}" else "🅿️ Auto-Parking",
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = AmberGold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Spacer(GlanceModifier.height(2.dp))
+                        if (pin == null) {
+                            Text(
+                                text = "No active parking pin",
+                                maxLines = 1,
+                                style = TextStyle(color = MutedText, fontSize = 11.sp)
+                            )
+                        } else {
+                            val meterText = when {
+                                remainingMin == null -> elapsedLabel ?: "Pinned"
+                                remainingMin <= 0L -> "Meter expired!"
+                                else -> "${remainingMin}m left • $elapsedLabel"
+                            }
+                            val meterColor = when {
+                                remainingMin != null && remainingMin <= 10L -> UrgentCoral
+                                else -> EmeraldMint
+                            }
+                            Text(
+                                text = meterText,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = meterColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            val note = pin.floorOrZoneNote.ifBlank { "GPS pin saved locally" }
+                            Text(
+                                text = note,
+                                maxLines = 1,
+                                style = TextStyle(color = MutedText, fontSize = 10.sp)
+                            )
+                        }
+                    }
+
+                    if (pin != null) {
+                        Spacer(GlanceModifier.width(8.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .background(SapphirePrimary)
+                                .cornerRadius(14.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .clickable(actionStartActivity(walkToCarIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Walk\nto Car",
+                                style = TextStyle(
+                                    color = WhiteText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -31,8 +31,22 @@ class NotificationActionReceiver : BroadcastReceiver() {
     @Inject lateinit var notificationManager: KairotaskNotificationManager
 
     override fun onReceive(context: Context, intent: Intent) {
-        val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
         val action = intent.action ?: return
+        if (action == ACTION_MARK_BIRTHDAY_WISHED) {
+            val birthdayId = intent.getStringExtra(EXTRA_BIRTHDAY_ID) ?: return
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    repository.markBirthdayWished(birthdayId, java.time.LocalDate.now().year)
+                    notificationManager.cancelBirthdayNotification(birthdayId)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
+        val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -123,11 +137,13 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val EXTRA_TASK_ID = "extra_task_id"
+        const val EXTRA_BIRTHDAY_ID = "extra_birthday_id"
         const val ACTION_COMPLETE = "com.kairotask.app.action.COMPLETE"
         const val ACTION_SNOOZE_1H = "com.kairotask.app.action.SNOOZE_1H"
         const val ACTION_SNOOZE_HOME = "com.kairotask.app.action.SNOOZE_HOME"
         const val ACTION_SNOOZE_CAR = "com.kairotask.app.action.SNOOZE_CAR"
         const val ACTION_TOGGLE_STICKY = "com.kairotask.app.action.TOGGLE_STICKY"
         const val ACTION_DISMISSED = "com.kairotask.app.action.DISMISSED"
+        const val ACTION_MARK_BIRTHDAY_WISHED = "com.kairotask.app.action.MARK_BIRTHDAY_WISHED"
     }
 }

@@ -319,3 +319,46 @@ fun TaskCompletionRecord.toEntity() = TaskCompletionEntity(
     completedAtEpochMs = completedAtEpochMs,
     contextSummary = contextSummary
 )
+
+@Entity(tableName = "birthdays")
+data class BirthdayEntity(
+    @PrimaryKey val id: String,
+    val personName: String,
+    val contactLookupKey: String? = null,
+    val phoneNumber: String? = null,
+    val birthMonth: Int,
+    val birthDay: Int,
+    val birthYear: Int? = null,
+    val giftReminderDaysBefore: Int = 3,
+    val preferredTriggerContext: String = BirthdayTriggerContext.CAR_OR_MORNING.key,
+    val notes: String = "",
+    val lastWishedYear: Int? = null
+)
+
+fun BirthdayEntity.toDomain() = Birthday(
+    id = id,
+    personName = personName,
+    contactLookupKey = contactLookupKey,
+    phoneNumber = phoneNumber,
+    birthMonth = birthMonth,
+    birthDay = birthDay,
+    birthYear = birthYear,
+    giftReminderDaysBefore = giftReminderDaysBefore,
+    preferredTriggerContext = preferredTriggerContext,
+    notes = notes,
+    lastWishedYear = lastWishedYear
+)
+
+fun Birthday.toEntity() = BirthdayEntity(
+    id = id,
+    personName = personName,
+    contactLookupKey = contactLookupKey,
+    phoneNumber = phoneNumber,
+    birthMonth = birthMonth,
+    birthDay = birthDay,
+    birthYear = birthYear,
+    giftReminderDaysBefore = giftReminderDaysBefore,
+    preferredTriggerContext = preferredTriggerContext,
+    notes = notes,
+    lastWishedYear = lastWishedYear
+)

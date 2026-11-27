@@ -152,3 +152,30 @@ interface AppConfigDao {
     @Upsert
     suspend fun upsert(entity: AppConfigEntity)
 }
+
+@Dao
+interface BirthdayDao {
+    @Query("SELECT * FROM birthdays ORDER BY birthMonth ASC, birthDay ASC, personName ASC")
+    fun observeAll(): Flow<List<BirthdayEntity>>
+
+    @Query("SELECT * FROM birthdays ORDER BY birthMonth ASC, birthDay ASC, personName ASC")
+    suspend fun getAll(): List<BirthdayEntity>
+
+    @Query("SELECT * FROM birthdays WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BirthdayEntity?
+
+    @Query("SELECT * FROM birthdays WHERE contactLookupKey = :lookupKey LIMIT 1")
+    suspend fun findByLookupKey(lookupKey: String): BirthdayEntity?
+
+    @Upsert
+    suspend fun upsert(entity: BirthdayEntity)
+
+    @Upsert
+    suspend fun upsertAll(entities: List<BirthdayEntity>)
+
+    @Query("DELETE FROM birthdays WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM birthdays")
+    suspend fun deleteAll()
+}

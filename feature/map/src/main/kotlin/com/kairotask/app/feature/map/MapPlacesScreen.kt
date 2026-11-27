@@ -38,6 +38,8 @@ import kotlin.math.roundToInt
 @Composable
 fun MapPlacesScreen(
     onOpenProPaywall: () -> Unit,
+    openWalkToCarTrigger: Boolean = false,
+    onWalkToCarHandled: () -> Unit = {},
     viewModel: MapPlacesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -48,6 +50,13 @@ fun MapPlacesScreen(
     var showAddCarDialog by remember { mutableStateOf(false) }
     var showAddNfcDialog by remember { mutableStateOf(false) }
     var showWalkToCarCompass by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openWalkToCarTrigger, state.activeParkingPin) {
+        if (openWalkToCarTrigger && state.activeParkingPin != null) {
+            showWalkToCarCompass = true
+            onWalkToCarHandled()
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         val m = state.statusMessage

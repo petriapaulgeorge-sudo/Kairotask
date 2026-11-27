@@ -30,9 +30,10 @@ import javax.inject.Singleton
         ParkingPinEntity::class,
         TriggerAuditLogEntity::class,
         TaskCompletionEntity::class,
-        AppConfigEntity::class
+        AppConfigEntity::class,
+        BirthdayEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(KairotaskTypeConverters::class)
@@ -45,6 +46,7 @@ abstract class KairotaskDatabase : RoomDatabase() {
     abstract fun triggerAuditDao(): TriggerAuditDao
     abstract fun taskCompletionDao(): TaskCompletionDao
     abstract fun appConfigDao(): AppConfigDao
+    abstract fun birthdayDao(): BirthdayDao
 
     companion object {
         /**
@@ -55,6 +57,32 @@ abstract class KairotaskDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN emoji TEXT NOT NULL DEFAULT '📌'")
                 db.execSQL("ALTER TABLE tasks ADD COLUMN isEmojiUserLocked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Clean non-destructive SQLCipher migration adding Smart Birthdays table (`birthdays`).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `birthdays` (
+                        `id` TEXT NOT NULL,
+                        `personName` TEXT NOT NULL,
+                        `contactLookupKey` TEXT,
+                        `phoneNumber` TEXT,
+                        `birthMonth` INTEGER NOT NULL,
+                        `birthDay` INTEGER NOT NULL,
+                        `birthYear` INTEGER,
+                        `giftReminderDaysBefore` INTEGER NOT NULL DEFAULT 3,
+                        `preferredTriggerContext` TEXT NOT NULL DEFAULT 'CAR_OR_MORNING',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `lastWishedYear` INTEGER,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
             }
         }
     }
@@ -94,6 +122,15 @@ class DatabaseSessionManager @Inject constructor(
 
     fun getActiveDatabase(): KairotaskDatabase = getDatabase(pinSecurityManager.state.value.activeVaultMode)
 
+    fun getPrimaryDatabaseFile(): java.io.File = context.getDatabasePath(PRIMARY_DB_NAME)
+
+    fun checkpointPrimaryDatabase() {
+        runCatching {
+            val db = primaryDb?.openHelper?.writableDatabase ?: return
+            db.query("PRAGMA wal_checkpoint(FULL)").close()
+        }
+    }
+
     fun getDatabase(mode: VaultMode): KairotaskDatabase {
         ensureSqlCipherLoaded()
         return synchronized(lock) {
@@ -125,7 +162,7 @@ class DatabaseSessionManager @Inject constructor(
         val factory = SupportOpenHelperFactory(passphrase)
         return Room.databaseBuilder(context, KairotaskDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(KairotaskDatabase.MIGRATION_1_2)
+            .addMigrations(KairotaskDatabase.MIGRATION_1_2, KairotaskDatabase.MIGRATION_2_3)
             .build()
     }
 

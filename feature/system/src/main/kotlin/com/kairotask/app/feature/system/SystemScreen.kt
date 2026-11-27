@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -33,11 +34,13 @@ import com.kairotask.app.core.model.AuditOutcome
 import com.kairotask.app.core.model.Task
 import com.kairotask.app.core.security.PinSetupResult
 import com.kairotask.app.core.security.PinVerificationResult
+import com.kairotask.app.core.sync.DriveAuthOutcome
 import com.kairotask.app.core.ui.components.OfflineQrCodeView
 import com.kairotask.app.core.ui.security.PinDialogMode
 import com.kairotask.app.core.ui.security.PinEntryDialog
 import com.kairotask.app.core.ui.security.SecuritySettingsSection
 import com.kairotask.app.core.ui.theme.KairotaskColors
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,6 +54,7 @@ fun SystemScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var pinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
@@ -61,9 +65,23 @@ fun SystemScreen(
     var exportPassword by remember { mutableStateOf("") }
     var showImportPasswordDialog by remember { mutableStateOf<Uri?>(null) }
 
+    var showDrivePassphraseDialog by remember { mutableStateOf(false) }
     var showP2pShareDialog by remember { mutableStateOf(false) }
     var showP2pImportDialog by remember { mutableStateOf(false) }
     var showDryRunDialog by remember { mutableStateOf(false) }
+
+    val driveAuthConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        when (val parsed = viewModel.driveAuthManager.parseAuthorizationActivityResult(activityResult.data)) {
+            is DriveAuthOutcome.Authorized -> {
+                viewModel.driveSyncManager.saveAuthorization(parsed.accessToken, parsed.accountEmail)
+                viewModel.setDriveSyncEnabled(true)
+            }
+            is DriveAuthOutcome.Failure -> viewModel.setStatus(parsed.reason)
+            else -> Unit
+        }
+    }
 
     val exportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -417,11 +435,171 @@ fun SystemScreen(
                                 onCheckedChange = viewModel::toggleQuietHours
                             )
                         }
+
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Mask Private Tasks on Widgets", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "Shows '🔒 Private Task (Tap to unlock)' on Glance home widgets when App Lock or Private flag is set",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.settings.maskPrivateTasksOnWidgets,
+                                onCheckedChange = viewModel::setMaskPrivateTasksOnWidgets
+                            )
+                        }
                     }
                 }
             }
 
-            // 4. Encrypted Backup (.kairotask) & P2P Offline QR / .ktask Share
+            // 4a. Optional Zero-Knowledge Google Drive Sync (Pro Feature)
+            item {
+                val sync = state.driveSyncState
+                val lastSyncedLabel = remember(sync.lastSyncedAtMillis) {
+                    sync.lastSyncedAtMillis?.let {
+                        SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(it))
+                    } ?: "Never synced"
+                }
+
+                ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = KairotaskColors.EmeraldMint)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Zero-Knowledge Google Drive Sync", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Opt-in client-side AES-256-GCM (PBKDF2 150k) into hidden drive.appdata folder",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!state.billingState.isPro) {
+                                Badge(containerColor = KairotaskColors.KairosAmber) {
+                                    Text("PRO", color = KairotaskColors.VaultObsidian)
+                                }
+                            }
+                        }
+
+                        if (!state.billingState.isPro) {
+                            Text(
+                                text = "Upgrade to Kairotask Pro for encrypted multi-device Drive sync. Local .kairotask export below always stays free.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(onClick = onOpenProPaywall, modifier = Modifier.fillMaxWidth()) {
+                                Text("Unlock Zero-Knowledge Drive Sync")
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = sync.connectedEmail ?: if (sync.isAuthorized) "Google Drive Connected" else "Not connected",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        text = "Last sync: $lastSyncedLabel • Passphrase: ${if (sync.hasSyncPassphrase) "Set ✓" else "Not set"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = sync.isEnabled,
+                                    onCheckedChange = viewModel::setDriveSyncEnabled
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Allow Mobile Data", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = "Off by default (Wi-Fi only via WorkManager NetworkType.UNMETERED)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = sync.allowMobileData,
+                                    onCheckedChange = viewModel::setDriveSyncAllowMobileData
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.appLockLifecycleObserver.suppressNextBackgroundLock()
+                                        scope.launch {
+                                            when (val auth = viewModel.driveAuthManager.requestDriveAppDataAuthorization()) {
+                                                is DriveAuthOutcome.Authorized -> {
+                                                    viewModel.driveSyncManager.saveAuthorization(auth.accessToken, auth.accountEmail)
+                                                    viewModel.setDriveSyncEnabled(true)
+                                                }
+                                                is DriveAuthOutcome.NeedsConsentResolution -> {
+                                                    driveAuthConsentLauncher.launch(
+                                                        IntentSenderRequest.Builder(auth.pendingIntent.intentSender).build()
+                                                    )
+                                                }
+                                                is DriveAuthOutcome.Failure -> viewModel.setStatus(auth.reason)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (sync.isAuthorized) "Reconnect" else "Connect Drive")
+                                }
+                                OutlinedButton(
+                                    onClick = { showDrivePassphraseDialog = true },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (sync.hasSyncPassphrase) "Change Pass" else "Set Passphrase")
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !sync.isSyncing,
+                                    onClick = { viewModel.triggerDriveSyncNow(forceOverwriteRemote = false) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (sync.isSyncing) "Syncing..." else "Sync Now")
+                                }
+                                FilledTonalButton(
+                                    enabled = !sync.isSyncing,
+                                    onClick = { viewModel.restoreFromDriveRemote() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Restore")
+                                }
+                            }
+
+                            if (sync.isAuthorized) {
+                                TextButton(onClick = viewModel::disconnectDriveSync) {
+                                    Text("Disconnect Google Account", color = KairotaskColors.DangerRed)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4b. Local Encrypted Backup (.kairotask — always free/accessible) & P2P Offline QR / .ktask Share
             item {
                 ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -431,27 +609,18 @@ fun SystemScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Archive, contentDescription = null, tint = KairotaskColors.ElectricIndigo)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Encrypted Backup & P2P Share", style = MaterialTheme.typography.titleMedium)
+                                Text("Local Encrypted Backup & P2P Share", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Vault files: ${state.vaultFilesCount} (${state.vaultTotalKb} KB AES-256-GCM)",
+                                    "Vault files: ${state.vaultFilesCount} (${state.vaultTotalKb} KB AES-256-GCM) • Local .kairotask always free",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            if (!state.billingState.isProUnlocked) {
-                                Badge(containerColor = KairotaskColors.KairosAmber) {
-                                    Text("PRO", color = KairotaskColors.VaultObsidian)
-                                }
                             }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(
                                 onClick = {
-                                    if (!state.billingState.isProUnlocked) {
-                                        onOpenProPaywall()
-                                        return@FilledTonalButton
-                                    }
                                     if (state.securityState.isAppLockEnabled) {
                                         pendingBackupExport = true
                                         pinDialogError = null
@@ -466,10 +635,6 @@ fun SystemScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    if (!state.billingState.isProUnlocked) {
-                                        onOpenProPaywall()
-                                        return@OutlinedButton
-                                    }
                                     viewModel.appLockLifecycleObserver.suppressNextBackgroundLock()
                                     importFileLauncher.launch(arrayOf("*/*"))
                                 },
@@ -482,7 +647,7 @@ fun SystemScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    if (state.billingState.isProUnlocked) showP2pShareDialog = true else onOpenProPaywall()
+                                    if (state.billingState.isPro) showP2pShareDialog = true else onOpenProPaywall()
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -492,7 +657,7 @@ fun SystemScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    if (state.billingState.isProUnlocked) showP2pImportDialog = true else onOpenProPaywall()
+                                    if (state.billingState.isPro) showP2pImportDialog = true else onOpenProPaywall()
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -848,6 +1013,80 @@ fun SystemScreen(
                 ) { Text("Simulate") }
             },
             dismissButton = { TextButton(onClick = { showDryRunDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    // Zero-Knowledge Sync Encryption Passphrase Dialog (PBKDF2 150k + AES-256-GCM)
+    if (showDrivePassphraseDialog) {
+        var pass by remember { mutableStateOf("") }
+        var confirm by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showDrivePassphraseDialog = false },
+            title = { Text("Sync Encryption Passphrase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Derived strictly on-device with PBKDF2-HMAC-SHA256 (150,000 iterations) + AES-256-GCM. Google Drive receives only ciphertext and cannot read your data.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        label = { Text("Passphrase (min 8 chars)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        label = { Text("Confirm Passphrase") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pass.length >= 8 && pass == confirm,
+                    onClick = {
+                        viewModel.setDriveSyncPassphrase(pass)
+                        showDrivePassphraseDialog = false
+                    }
+                ) { Text("Save Passphrase") }
+            },
+            dismissButton = { TextButton(onClick = { showDrivePassphraseDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    // Multi-Device Sync Conflict Resolution Dialog (Remote Newer Snapshot Detected)
+    state.driveSyncState.pendingConflict?.let { conflict ->
+        val remoteTs = SimpleDateFormat("MMM d, HH:mm:ss", Locale.getDefault())
+            .format(Date(conflict.remoteManifest.updatedAtMillis))
+        val localTs = SimpleDateFormat("MMM d, HH:mm:ss", Locale.getDefault())
+            .format(Date(conflict.localUpdatedAtMillis))
+
+        AlertDialog(
+            onDismissRequest = { viewModel.driveSyncManager.dismissConflict() },
+            title = { Text("Newer Remote Snapshot Found") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Another device (${conflict.remoteManifest.deviceId}) uploaded a newer encrypted vault to Google Drive:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text("• Remote Drive snapshot: $remoteTs", style = MaterialTheme.typography.bodySmall)
+                    Text("• This device last edit: $localTs", style = MaterialTheme.typography.bodySmall)
+                    Text("Choose whether to restore the newer snapshot or overwrite Drive with this device.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.restoreFromDriveRemote() }) {
+                    Text("Restore Newer Remote")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.triggerDriveSyncNow(forceOverwriteRemote = true) }) {
+                    Text("Overwrite Drive")
+                }
+            }
         )
     }
 }

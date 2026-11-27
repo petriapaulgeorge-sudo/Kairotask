@@ -303,6 +303,11 @@ data class GlobalAutomationSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val amoledPitchBlack: Boolean = false,
     val dynamicColorEnabled: Boolean = false,
+    val maskPrivateTasksOnWidgets: Boolean = true,
+    val driveSyncEnabled: Boolean = false,
+    val driveSyncAllowMobileData: Boolean = false,
+    val driveSyncConnectedEmail: String? = null,
+    val driveSyncLastSyncedAtMs: Long? = null,
     val onboardingCompleted: Boolean = false,
     val demoSeedLoaded: Boolean = false
 )

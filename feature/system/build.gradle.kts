@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":core:security"))
     implementation(project(":core:billing"))
     implementation(project(":core:engine"))
+    implementation(project(":core:sync"))
     implementation(project(":core:ui"))
 
     implementation(libs.androidx.core.ktx)

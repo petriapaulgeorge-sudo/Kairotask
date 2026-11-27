@@ -9,43 +9,49 @@
 ## 1. Module Topology (Clean Architecture + Multi-Module MVVM)
 
 ```
-:app                  — KairotaskApp, MainActivity (FragmentActivity), AndroidManifest (zero INTERNET),
-                        Adaptive Icons, SplashScreen, Background Services, Receivers, WorkManager, Glance Widgets
+:app                  — KairotaskApp, MainActivity (FragmentActivity), VoiceCaptureActivity,
+                        KairotaskVoiceTileService, DriveSyncWorker, Glance Widgets (4x2/4x3, 1x1, 2x1),
+                        Adaptive Icons, SplashScreen, Background Services, Receivers, WorkManager
 ├── :feature:onboarding — Guided skippable Onboarding, Smart Places presets, Hardware Anchors, Permission Wizard
-├── :feature:dashboard  — Tab 1 ("Here & Now"), Energy/Duration chips, NLP Quick-Add, Rich Editor, Vault Viewer
-├── :feature:calendar   — Tab 2 ("Calendar & Timeline"), Month/Week/Agenda views, Recurring projections, History
-├── :feature:map        — Tab 3 ("Map & Places"), MapLibre offline geofence canvas, Auto-Parking Pin, Car BT & NFC
-├── :feature:system     — Tab 4 ("Vault & System"), Pro Status + Debug Toggle, App Lock, Health Wizard,
-│                         Trigger Audit Log & Dry-Run Simulator, .kairotask Backup & Encrypted QR P2P Share
+├── :feature:dashboard  — Tab 1 ("Here & Now"), Energy/Duration chips, NLP Quick-Add, Rich Editor, RAM Audio Player
+├── :feature:calendar   — Tab 2 ("Calendar & Timeline"), My Day, Interactive Month Grid, Week, Agenda, History
+├── :feature:birthdays  — Smart Birthdays Hub, Local ContactsContract Importer, Gift Alert & Trigger Context Editor
+├── :feature:map        — Tab 3 ("Map & Places"), MapLibre offline geofence canvas, Auto-Parking Pin & Walk-to-Car
+├── :feature:stats      — Motivational Productivity Charts (7D/30D/12M) & Context-Fair Streaks
+├── :feature:system     — Tab 4 ("Vault & System"), Pro Status, App Lock, Widget Privacy Masking,
+│                         Zero-Knowledge Google Drive Sync (Pro), .kairotask Offline Backup & QR P2P Share
+├── :core:sync          — DriveEncryptedSyncManager (PBKDF2 150k + AES-256-GCM), DriveAuthManager
+│                         (Credential Manager + Identity Authorization drive.appdata), HttpsDriveAppDataClient
 ├── :core:ui            — KairotaskTheme, Adaptive Icon vectors, KairotaskEmblem, AuthLockScreen,
 │                         PinEntryDialog, SecuritySettingsSection, ProPaywallScreen, OfflineQrCodeView
 ├── :core:map           — MapRepository & MapLibreMapRepository (offline style JSON, GeoJSON geofences + hysteresis)
-├── :core:engine        — Pure Kotlin TriggerEvaluationEngine, HysteresisGeofenceTracker,
-│                         RecurrenceCalculator, DashboardPrioritizer
+├── :core:engine        — Pure Kotlin TriggerEvaluationEngine, HysteresisGeofenceTracker, RecurrenceCalculator,
+│                         DashboardPrioritizer, StreakAnalyticsEngine, HybridVoiceTaskProcessor, BirthdaySyncManager
 ├── :core:billing       — Play Billing v7.1.1 (BillingManager), Encrypted Offline Entitlement Cache
 │                         (kt_entitlement_cache), Free Tier Quotas, 48h Founder Offer, Debug Override
-├── :core:database      — Room + SQLCipher AES-256 (KairotaskDatabase), DatabaseSessionManager
-│                         (Primary kairotask_vault.db + Duress decoy_vault.db switcher), SeedDataProvider
+├── :core:database      — Room v3 + SQLCipher AES-256 (KairotaskDatabase, MIGRATION_1_2, MIGRATION_2_3),
+│                         DatabaseSessionManager (Primary + Duress decoy_vault.db), SeedDataProvider
 ├── :core:security      — SecureMetaStore (kt_secure_meta), VaultEncryptionManager (AES-256-GCM Keystore),
 │                         PinSecurityManager (PBKDF2-HMAC-SHA256 120k + Decoy PIN + Lockout),
 │                         BiometricAuthManager, AppLockLifecycleObserver, BackupCrypto (.kairotask & .ktask)
-└── :core:model         — Pure Kotlin Domain Models, RuleNode AST, QuickAddParser, GeoMath, SolarCalculator
+└── :core:model         — Pure Kotlin Domain Models (Task, Birthday, Places, Anchors), RuleNode AST,
+                          QuickAddParser, MultilingualEmojiSuggester, GeoMath, SolarCalculator
 ```
 
 ---
 
-## 2. Zero-Cloud Security Pipeline
+## 2. Privacy-First Security Pipeline
 
-1. **OS-Enforced Zero Network:** `AndroidManifest.xml` explicitly strips `android.permission.INTERNET` via `tools:node="remove"` and disables Android Cloud Backup (`android:allowBackup="false"`, `data_extraction_rules.xml`).
-2. **Always-Active SQLCipher AES-256 Database:** `KairotaskDatabase` encrypts all tasks, places, triggers, and logs with a 256-bit random passphrase stored inside `EncryptedSharedPreferences` (`kt_secure_meta`) wrapped by Android Keystore key alias `kairotask_sqlcipher_passphrase_key`.
-3. **Hardware-Backed File Vault (`VaultEncryptionManager`):** All camera scans (captured via private `FileProvider`, never touching public `MediaStore`), documents, PDFs, and memos are encrypted per-file in `context.filesDir/vault` using Android Keystore alias `kairotask_vault_aes256_master_key` (`AES/GCM/NoPadding`, random 12-byte IV header) and decrypted strictly in RAM via `CipherInputStream`.
+1. **Zero-Cloud by Default (Optional Pro E2EE Drive Sync):** Core task storage, triggers, NLP, emoji suggestion, contacts birthday parsing, and notification listening run 100% locally with zero backend servers and `android:allowBackup="false"`. `android.permission.INTERNET` is used exclusively when the user explicitly opts in to Pro **Zero-Knowledge Google Drive Sync** (`drive.appdata` hidden folder over HTTPS).
+2. **Always-Active SQLCipher AES-256 Database:** `KairotaskDatabase` (schema v3) encrypts all tasks, birthdays, places, triggers, and logs with a 256-bit random passphrase stored inside `EncryptedSharedPreferences` (`kt_secure_meta`) wrapped by Android Keystore key alias `kairotask_sqlcipher_passphrase_key`.
+3. **Hardware-Backed File Vault (`VaultEncryptionManager`):** All camera scans (captured via private `FileProvider`, never touching public `MediaStore`), documents, PDFs, and `.m4a` voice memos are encrypted per-file in `context.filesDir/vault` using Android Keystore alias `kairotask_vault_aes256_master_key` (`AES/GCM/NoPadding`, random 12-byte IV header) and decrypted strictly in RAM via `CipherInputStream` / `MediaDataSource`.
 4. **Opt-In App Lock & Decoy Duress Mode (`PinSecurityManager`):**
    - Disabled by default on fresh install for zero onboarding friction while SQLCipher + Keystore remain active.
    - 4–6 digit PINs hashed via `PBKDF2WithHmacSHA256` (120,000 iterations, 16-byte random salt), verified with constant-time `MessageDigest.isEqual`.
    - Progressive brute-force lockout starting on the 5th failed attempt (`30s → 60s → 5m → 15m → 30m`).
    - Disabling App Lock requires verifying current Biometric (`BIOMETRIC_STRONG`) or Primary PIN.
    - Entering the optional **Decoy PIN** routes `DatabaseSessionManager` to isolated `decoy_vault.db`.
-   - `AppLockLifecycleObserver` on `ProcessLifecycleOwner` enforces auto-lock timeouts (`Immediate`, `30s`, `1m`, `5m`) with `suppressNextBackgroundLock()` for camera/file pickers, and `MainActivity` enforces `FLAG_SECURE` on lock and private screens.
+   - `AppLockLifecycleObserver` on `ProcessLifecycleOwner` enforces auto-lock timeouts (`Immediate`, `30s`, `1m`, `5m`) with `suppressNextBackgroundLock()` for camera/file pickers and `VoiceCaptureActivity`, and `MainActivity` enforces `FLAG_SECURE` on lock and private screens.
 
 ---
 
@@ -53,7 +59,7 @@
 
 | Tier / SKU | Product ID | Pricing / Terms |
 |---|---|---|
-| **Free Tier** | — | Unlimited tasks/checklists/calendar, 2 Smart Places, 5 Vault attachments, full SQLCipher encryption |
+| **Free Tier** | — | Unlimited tasks/checklists/calendar/birthdays/voice capture, 2 Smart Places, 5 Vault attachments, local `.kairotask` export, full SQLCipher encryption |
 | **Founder's Lifetime (first 48h)** | `kairotask_pro_founder_lifetime` | `$14.99` one-time (auto-surfaced for first 48h after install) |
 | **Lifetime License** | `kairotask_pro_lifetime` | `$21.99` one-time (*Best Value • Pay Once, Own Forever*) |
 | **Annual Subscription** | `kairotask_pro_annual` | `$8.99/year` with 7-day free trial |
@@ -79,7 +85,7 @@ Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro license
 
 ---
 
-## 5. Kairotask v2 Product Enhancements (Zero-Cloud Preserved)
+## 5. Kairotask v2 Product Enhancements
 
 - **Live Multilingual Emoji Suggester (`MultilingualEmojiSuggester`):** Sub-millisecond (`< 1 ms`), offline keyword-to-emoji engine supporting the top 10 global languages (English, Mandarin Chinese 简体/繁體, Hindi, Spanish, French, Standard Arabic, Bengali, Portuguese, Russian, Indonesian) with Unicode-safe boundary & CJK substring matching. Backed by Room `MIGRATION_1_2` (`emoji`, `isEmojiUserLocked`).
 - **Hybrid "Timeline of My Day" (`:feature:calendar`):** Default Tab 2 view combining a collapsible *Anytime Today* tray, chronological vertical spine with live glowing *Now* indicator, and interleaved exact-time & contextual blocks with inline check-off.
@@ -87,3 +93,17 @@ Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro license
 - **To-Do (Inbox) vs. Smart Reminders:** Dedicated filter pills, clear `To-Do` vs. trigger-glyph `Reminder` badges (`📍`, `🚗`, `📞`, `💬`, `🏷️`, `🌅`, `⏰`), and 1-tap *Add Trigger / Make Reminder* promotion.
 - **Motivational Statistics & Context-Fair Streaks (`StreakAnalyticsEngine`, `:feature:stats`):** Custom Compose `Canvas` interactive 7D/30D/12M bar+area charts with tap-to-inspect, Context-Fair Streak Freeze logic (Vacation Mode + zero-task days), and Most Productive Day / Week / Context breakdown insights.
 - **Theming & AMOLED Pitch Black (`KairotaskTheme`, Tab 4 Appearance):** 3-way `System / Light / Dark` selector, true `#000000` AMOLED Pure Black OLED mode for night driving, and Android 12+ Material You dynamic color toggle.
+
+---
+
+## 6. Kairotask v3 Modules (Widgets, Instant Voice, Birthdays, Month Grid & Pro E2EE Drive Sync)
+
+- **Database Schema v3 (`BirthdayEntity`, `MIGRATION_2_3`):** Non-destructive Room migration adding `birthdays` table (`id`, `personName`, `contactLookupKey`, `phoneNumber`, `birthMonth`, `birthDay`, `birthYear`, `giftReminderDaysBefore`, `preferredTriggerContext`, `notes`, `lastWishedYear`) plus repository `localMutationsFlow` broadcast.
+- **Jetpack Glance Home Screen Widgets (`KairotaskWidgets.kt`):**
+  - *Here & Now (`4x2`/`4x3` resizable):* Mirrors live `DashboardPrioritizer` context (`@Car`, active Smart Place, or top tasks), 1-tap check-off (`CompleteTaskWidgetAction`), `+` & `🎙` quick actions, AMOLED support, and configurable privacy masking (`"🔒 Private Task (Tap to unlock)"`) when App Lock is active or `task.isPrivate == true`.
+  - *Quick-Voice Microphone (`1x1`):* High-contrast Deep Sapphire & Amber-Gold squircle button launching `VoiceCaptureActivity`.
+  - *Auto-Parking & Meter Timer (`2x1`):* Live elapsed time, remaining meter countdown, and 1-tap **Walk to Car** deep link opening Tab 3's compass view.
+- **Instant Voice Capture (`VoiceCaptureActivity`, `HybridVoiceTaskProcessor`, `KairotaskVoiceTileService`):** Transparent bottom-sheet overlay accessible from 1x1 widget, Quick Settings Tile, and FAB. Dual pipeline combining `SpeechRecognizer` (`EXTRA_PREFER_OFFLINE`) with AAC `.m4a` encrypted straight into `VaultEncryptionManager`, 2.5s silence auto-stop, `suppressNextBackgroundLock()` integration, offline `"🎙️ Voice Task (HH:mm)"` fallback, and RAM-only `MediaDataSource` playback in `DashboardScreen`.
+- **Smart Birthdays & Contextual Gift Alerts (`BirthdaySyncManager`, `:feature:birthdays`):** 100% local `ContactsContract` (`Event.TYPE_BIRTHDAY`) importer handling `YYYY-MM-DD`, `--MM-DD`, and Feb 29 leap-year mapping, turning-age computation, context-aware delivery (`CAR_OR_MORNING`, `MORNING_TIME`, `CAR_ENTER`, `HOME_ARRIVE`) with `📞 Call`, `💬 WhatsApp`, and `Mark Wished` notification actions, plus automatic pre-birthday `@Market`/`@Mall` gift tasks.
+- **Interactive Month Calendar View (`:feature:calendar`):** Seamless `My Day / Month / Week / Agenda` switcher with horizontal month swipe, up to 3 color-coded indicator dots per day (**Sapphire** = timed reminders, **Emerald** = birthdays, **Amber-Gold** = context/car/projected recurring tasks), synchronized agenda preview, and 1-tap **Open Day Timeline**.
+- **Optional Zero-Knowledge Google Drive Sync (`:core:sync`, Pro Feature):** Modern Android Credential Manager + `Identity.getAuthorizationClient` requesting **only** `https://www.googleapis.com/auth/drive.appdata`. Encrypts SQLCipher DB snapshot + `filesDir/vault/` + `manifest.json` client-side with **PBKDF2WithHmacSHA256 (150,000 iterations)** + **AES-256-GCM** into opaque `kairotask_sync_vault.enc`. Debounced background `DriveSyncWorker` defaults to `NetworkType.UNMETERED` (Wi-Fi only) with optional mobile data toggle and remote-newer conflict prompting. Local `.kairotask` export remains free.

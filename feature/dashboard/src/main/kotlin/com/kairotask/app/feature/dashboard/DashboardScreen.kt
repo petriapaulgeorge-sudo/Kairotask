@@ -2,6 +2,8 @@ package com.kairotask.app.feature.dashboard
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.media.MediaDataSource
+import android.media.MediaPlayer
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -55,6 +57,8 @@ fun DashboardScreen(
     onQuickAddHandled: () -> Unit,
     onOpenProPaywall: () -> Unit,
     onOpenStats: () -> Unit = {},
+    onOpenBirthdays: () -> Unit = {},
+    onLaunchVoiceCapture: () -> Unit = {},
     onSensitiveScreenChanged: (Boolean) -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -158,6 +162,8 @@ fun DashboardScreen(
                     vacationModeEnabled = state.settings.vacationFocusModeEnabled,
                     onToggleVacationMode = viewModel::toggleVacationFocusMode,
                     onOpenStats = onOpenStats,
+                    onOpenBirthdays = onOpenBirthdays,
+                    onLaunchVoiceCapture = onLaunchVoiceCapture,
                     onOpenNewTask = { editingTask = Task(title = "") }
                 )
             }
@@ -468,6 +474,8 @@ fun DashboardScreen(
                         } else {
                             Text("Encrypted image (${bytes.size} bytes)")
                         }
+                    } else if (attachment.mimeType.startsWith("audio/") || attachment.fileName.endsWith(".m4a", ignoreCase = true)) {
+                        InMemoryAudioPlayerRow(bytes = bytes)
                     } else if (attachment.mimeType.startsWith("text/")) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -500,6 +508,84 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun InMemoryAudioPlayerRow(bytes: ByteArray) {
+    var isPlaying by remember { mutableStateOf(false) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+    val playerHolder = remember { mutableStateOf<MediaPlayer?>(null) }
+
+    DisposableEffect(bytes) {
+        onDispose {
+            runCatching {
+                playerHolder.value?.stop()
+                playerHolder.value?.release()
+            }
+            playerHolder.value = null
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalIconButton(
+                    onClick = {
+                        if (isPlaying) {
+                            runCatching { playerHolder.value?.pause() }
+                            isPlaying = false
+                        } else {
+                            runCatching {
+                                val player = playerHolder.value ?: MediaPlayer().apply {
+                                    setDataSource(object : MediaDataSource() {
+                                        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                                            if (position >= bytes.size) return -1
+                                            val remaining = (bytes.size - position.toInt()).coerceAtMost(size)
+                                            System.arraycopy(bytes, position.toInt(), buffer, offset, remaining)
+                                            return remaining
+                                        }
+                                        override fun getSize(): Long = bytes.size.toLong()
+                                        override fun close() = Unit
+                                    })
+                                    prepare()
+                                    setOnCompletionListener { isPlaying = false }
+                                    playerHolder.value = this
+                                }
+                                player.start()
+                                isPlaying = true
+                                playbackError = null
+                            }.onFailure { err ->
+                                playbackError = "In-memory playback unavailable: ${err.message}"
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play"
+                    )
+                }
+                Column {
+                    Text("Encrypted Voice Audio (.m4a)", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "${(bytes.size / 1024).coerceAtLeast(1)} KB • Plays directly from RAM",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (playbackError != null) {
+                Text(playbackError!!, style = MaterialTheme.typography.labelSmall, color = KairotaskColors.DangerRed)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ContextHeroCard(
     currentPlaceLabel: String,
     isInCar: Boolean,
@@ -508,6 +594,8 @@ private fun ContextHeroCard(
     vacationModeEnabled: Boolean,
     onToggleVacationMode: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenBirthdays: () -> Unit,
+    onLaunchVoiceCapture: () -> Unit,
     onOpenNewTask: () -> Unit
 ) {
     ElevatedCard(
@@ -545,8 +633,22 @@ private fun ContextHeroCard(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledTonalIconButton(onClick = onOpenStats) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = onLaunchVoiceCapture) {
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = "Instant Voice Task",
+                            tint = KairotaskColors.KairosAmber
+                        )
+                    }
+                    IconButton(onClick = onOpenBirthdays) {
+                        Icon(
+                            Icons.Rounded.Cake,
+                            contentDescription = "Smart Birthdays",
+                            tint = KairotaskColors.EmeraldMint
+                        )
+                    }
+                    IconButton(onClick = onOpenStats) {
                         Icon(
                             Icons.Rounded.EmojiEvents,
                             contentDescription = "Productivity & Streaks",

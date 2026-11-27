@@ -16,6 +16,7 @@ import com.kairotask.app.core.database.KairotaskRepository
 import com.kairotask.app.core.engine.*
 import com.kairotask.app.core.model.*
 import com.kairotask.app.core.security.*
+import com.kairotask.app.core.sync.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ data class DryRunSimulationInput(
 data class SystemUiState(
     val billingState: BillingState = BillingState(),
     val securityState: SecurityUiState = SecurityUiState(),
+    val driveSyncState: DriveSyncUiState = DriveSyncUiState(),
     val biometricAvailable: Boolean = false,
     val settings: GlobalAutomationSettings = GlobalAutomationSettings(),
     val tasks: List<Task> = emptyList(),
@@ -66,6 +68,8 @@ class SystemViewModel @Inject constructor(
     val pinSecurityManager: PinSecurityManager,
     val biometricAuthManager: BiometricAuthManager,
     val appLockLifecycleObserver: AppLockLifecycleObserver,
+    val driveSyncManager: DriveEncryptedSyncManager,
+    val driveAuthManager: DriveAuthManager,
     private val vaultEncryptionManager: VaultEncryptionManager
 ) : ViewModel() {
 
@@ -88,11 +92,17 @@ class SystemViewModel @Inject constructor(
         pinSecurityManager.state,
         repoBundle,
         healthChecks,
-        dryRunResults
-    ) { billing, security, bundle, checks, sim ->
+        combine(dryRunResults, driveSyncManager.syncState) { sim, sync -> sim to sync }
+    ) { billing, security, bundle, checks, (sim, driveSync) ->
         SystemUiState(
             billingState = billing,
             securityState = security,
+            driveSyncState = driveSync.copy(
+                isEnabled = bundle.settings.driveSyncEnabled,
+                allowMobileData = bundle.settings.driveSyncAllowMobileData,
+                connectedEmail = driveSync.connectedEmail ?: bundle.settings.driveSyncConnectedEmail,
+                lastSyncedAtMillis = driveSync.lastSyncedAtMillis ?: bundle.settings.driveSyncLastSyncedAtMs
+            ),
             biometricAvailable = biometricAuthManager.isStrongBiometricAvailable(),
             settings = bundle.settings,
             tasks = bundle.tasks,
@@ -245,6 +255,67 @@ class SystemViewModel @Inject constructor(
         viewModelScope.launch {
             repository.updateSettings { it.copy(dynamicColorEnabled = enabled) }
             statusMessage.value = if (enabled) "Material You Dynamic Color enabled" else "Kairotask Sapphire/Amber palette restored"
+        }
+    }
+
+    fun setMaskPrivateTasksOnWidgets(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(maskPrivateTasksOnWidgets = enabled) }
+            statusMessage.value = if (enabled) "Private tasks masked on home widgets" else "Widget privacy masking disabled"
+        }
+    }
+
+    fun setDriveSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(driveSyncEnabled = enabled) }
+            statusMessage.value = if (enabled) "Zero-Knowledge Google Drive Sync enabled" else "Google Drive Sync paused"
+        }
+    }
+
+    fun setDriveSyncAllowMobileData(allow: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(driveSyncAllowMobileData = allow) }
+            statusMessage.value = if (allow) "Drive sync allowed over Wi-Fi & mobile data" else "Drive sync restricted to Wi-Fi only"
+        }
+    }
+
+    fun setDriveSyncPassphrase(passphrase: String) {
+        val res = driveSyncManager.setSyncPassphrase(passphrase)
+        statusMessage.value = res.fold(
+            onSuccess = { "Sync encryption passphrase configured (PBKDF2 150k + AES-256-GCM)" },
+            onFailure = { it.message ?: "Invalid passphrase" }
+        )
+    }
+
+    fun triggerDriveSyncNow(forceOverwriteRemote: Boolean = false) {
+        viewModelScope.launch {
+            when (val res = driveSyncManager.syncNow(forceOverwriteRemote = forceOverwriteRemote)) {
+                is DriveSyncResult.Uploaded -> statusMessage.value = "Encrypted vault synced to Google Drive (${res.encryptedSizeBytes / 1024} KB)"
+                is DriveSyncResult.UpToDate -> statusMessage.value = "Google Drive vault already up to date"
+                is DriveSyncResult.ConflictRemoteNewer -> statusMessage.value = "Newer remote snapshot found — choose how to resolve"
+                is DriveSyncResult.ProRequired -> statusMessage.value = "Zero-Knowledge Google Drive Sync requires Kairotask Pro"
+                is DriveSyncResult.Error -> statusMessage.value = res.message
+                is DriveSyncResult.Restored -> statusMessage.value = "Restored ${res.restoredTaskCount} tasks"
+            }
+        }
+    }
+
+    fun restoreFromDriveRemote() {
+        viewModelScope.launch {
+            when (val res = driveSyncManager.restoreFromRemote()) {
+                is DriveSyncResult.Restored -> statusMessage.value = "Restored ${res.restoredTaskCount} tasks & vault files from Google Drive"
+                is DriveSyncResult.ProRequired -> statusMessage.value = "Kairotask Pro required"
+                is DriveSyncResult.Error -> statusMessage.value = res.message
+                else -> Unit
+            }
+        }
+    }
+
+    fun disconnectDriveSync() {
+        viewModelScope.launch {
+            driveSyncManager.disconnectAccount()
+            repository.updateSettings { it.copy(driveSyncEnabled = false, driveSyncConnectedEmail = null) }
+            statusMessage.value = "Disconnected Google Drive Sync"
         }
     }
 

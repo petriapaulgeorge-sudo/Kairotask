@@ -178,6 +178,25 @@ class VaultEncryptionManager @Inject constructor(
 
     fun totalVaultSizeBytes(): Long = vaultDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
 
+    /**
+     * Reads raw encrypted `.ktenc` files from `filesDir/vault` (already AES-256-GCM encrypted)
+     * for client-side zero-knowledge packaging.
+     */
+    fun readEncryptedVaultFiles(): Map<String, ByteArray> {
+        val result = LinkedHashMap<String, ByteArray>()
+        vaultDir.listFiles()?.filter { it.isFile }?.forEach { file ->
+            result[file.name] = file.readBytes()
+        }
+        return result
+    }
+
+    fun writeEncryptedVaultFiles(files: Map<String, ByteArray>) {
+        files.forEach { (rawName, bytes) ->
+            val safeName = File(rawName).name
+            File(vaultDir, safeName).writeBytes(bytes)
+        }
+    }
+
     private fun resolveVaultFile(vaultFileName: String): File {
         val safeName = File(vaultFileName).name
         val file = File(vaultDir, safeName)

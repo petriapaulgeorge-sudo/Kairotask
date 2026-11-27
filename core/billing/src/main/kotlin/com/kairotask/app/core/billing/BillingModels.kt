@@ -21,7 +21,8 @@ enum class ProFeature(val displayName: String, val summary: String) {
     COMPOUND_RULES("Compound AND/OR/NOT Rules", "Chain multi-dimensional triggers with time windows & negations."),
     UNLIMITED_VAULT_ATTACHMENTS("Unlimited Encrypted Vault", "Store more than 5 AES-256-GCM encrypted photos, PDFs & memos."),
     DECOY_PIN("Decoy PIN (Duress Mode)", "Secondary PIN opens an isolated benign SQLCipher database."),
-    ENCRYPTED_BACKUP_AND_P2P("Encrypted Backup & P2P Share", "Export .kairotask archives and share encrypted QR / .ktask snippets.")
+    ENCRYPTED_BACKUP_AND_P2P("Encrypted Backup & P2P Share", "Export .kairotask archives and share encrypted QR / .ktask snippets."),
+    GOOGLE_DRIVE_ZERO_KNOWLEDGE_SYNC("Zero-Knowledge Google Drive Sync", "Client-side AES-256-GCM encrypted backup to your hidden drive.appdata folder.")
 }
 
 object BillingProducts {
@@ -60,4 +61,7 @@ data class BillingState(
     val isStoreConnected: Boolean = false,
     val lastSyncedAtEpochMs: Long? = null,
     val statusMessage: String? = null
-)
+) {
+    val isPro: Boolean
+        get() = isProUnlocked
+}

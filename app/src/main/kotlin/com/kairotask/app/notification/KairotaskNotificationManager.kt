@@ -138,6 +138,102 @@ class KairotaskNotificationManager @Inject constructor(
         NotificationManagerCompat.from(context).cancel(taskId.hashCode())
     }
 
+    /**
+     * Posts a context-aware Birthday notification with actionable 1-tap buttons:
+     * - 📞 Call [Name]
+     * - 💬 WhatsApp
+     * - Mark Wished
+     */
+    fun showBirthdayNotification(birthday: com.kairotask.app.core.model.Birthday, turningAge: Int?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannelsCreated()
+        val notifId = birthdayNotificationId(birthday.id)
+        val openAppIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val agePart = if (turningAge != null) " (turning $turningAge)" else ""
+        val title = "🎂 ${birthday.personName}'s Birthday$agePart!"
+        val body = birthday.notes.ifBlank {
+            "Send warm birthday wishes to ${birthday.personName} today."
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_TRIGGERS)
+            .setSmallIcon(UiR.drawable.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openAppIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+
+        val phone = birthday.phoneNumber?.trim().orEmpty()
+        if (phone.isNotBlank()) {
+            val callIntent = Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:$phone")).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val callPi = PendingIntent.getActivity(
+                context,
+                notifId + 1,
+                callIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "📞 Call ${birthday.personName}", callPi)
+
+            val waDigits = phone.filter { it.isDigit() }
+            if (waDigits.isNotBlank()) {
+                val waIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://wa.me/$waDigits")
+                ).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                val waPi = PendingIntent.getActivity(
+                    context,
+                    notifId + 2,
+                    waIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(0, "💬 WhatsApp", waPi)
+            }
+        }
+
+        val markWishedIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_MARK_BIRTHDAY_WISHED
+            putExtra(NotificationActionReceiver.EXTRA_BIRTHDAY_ID, birthday.id)
+        }
+        val markWishedPi = PendingIntent.getBroadcast(
+            context,
+            notifId + 3,
+            markWishedIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(0, "Mark Wished", markWishedPi)
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        }
+    }
+
+    fun cancelBirthdayNotification(birthdayId: String) {
+        NotificationManagerCompat.from(context).cancel(birthdayNotificationId(birthdayId))
+    }
+
+    private fun birthdayNotificationId(birthdayId: String): Int =
+        ("bday_$birthdayId").hashCode()
+
     private fun actionPendingIntent(taskId: String, action: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, NotificationActionReceiver::class.java).apply {
             this.action = action

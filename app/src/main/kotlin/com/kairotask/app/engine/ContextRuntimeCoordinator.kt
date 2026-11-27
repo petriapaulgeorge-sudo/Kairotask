@@ -262,6 +262,41 @@ class ContextRuntimeCoordinator @Inject constructor(
                 repository.recordAuditEntry(res.auditEntry)
             }
         }
+
+        // Evaluate Smart Birthdays & Pre-Birthday Contextual Gift Alerts
+        val today = ldt.toLocalDate()
+        val birthdays = runCatching { repository.getAllBirthdays() }.getOrDefault(emptyList())
+        val existingTaskIds = tasks.map { it.id }.toSet()
+        val shoppingPlace = places.firstOrNull {
+            it.category == PlaceCategory.SUPERMARKET ||
+                it.name.contains("market", ignoreCase = true) ||
+                it.name.contains("mall", ignoreCase = true)
+        }
+
+        for (birthday in birthdays) {
+            // 1. Pre-birthday gift reminder task (e.g. 3 days earlier bound to @Market / @Mall)
+            val giftTask = BirthdaySyncManager.buildPreBirthdayGiftTask(
+                birthday = birthday,
+                today = today,
+                shoppingPlace = shoppingPlace
+            )
+            if (giftTask != null && giftTask.id !in existingTaskIds) {
+                repository.upsertTask(giftTask)
+            }
+
+            // 2. Context-aware birthday wish notification (once per birthday per calendar day)
+            val dailyKey = "${birthday.id}_${today}"
+            if (dailyKey !in firedBirthdayNotificationsToday &&
+                BirthdaySyncManager.shouldFireBirthdayReminder(birthday, snapshot, today)
+            ) {
+                firedBirthdayNotificationsToday += dailyKey
+                val age = BirthdaySyncManager.calculateTurningAge(birthday, today)
+                notificationManager.showBirthdayNotification(birthday, age)
+            }
+        }
+
         return fired
     }
+
+    private val firedBirthdayNotificationsToday = mutableSetOf<String>()
 }

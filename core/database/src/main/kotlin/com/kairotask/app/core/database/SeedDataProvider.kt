@@ -455,6 +455,47 @@ object SeedDataProvider {
         )
     )
 
+    fun demoBirthdays(): List<Birthday> {
+        val today = java.time.LocalDate.now()
+        val inTwoDays = today.plusDays(2)
+        val inNineDays = today.plusDays(9)
+        return listOf(
+            Birthday(
+                id = "bday_elena",
+                personName = "Elena Vance",
+                phoneNumber = "+15550148899",
+                birthMonth = inTwoDays.monthValue,
+                birthDay = inTwoDays.dayOfMonth,
+                birthYear = 1994,
+                giftReminderDaysBefore = 3,
+                preferredTriggerContext = BirthdayTriggerContext.CAR_OR_MORNING.key,
+                notes = "Loves handmade espresso ceramics & pistachio croissants."
+            ),
+            Birthday(
+                id = "bday_dad",
+                personName = "Dad",
+                phoneNumber = "+15550192834",
+                birthMonth = inNineDays.monthValue,
+                birthDay = inNineDays.dayOfMonth,
+                birthYear = 1962,
+                giftReminderDaysBefore = 5,
+                preferredTriggerContext = BirthdayTriggerContext.CAR_ENTER.key,
+                notes = "Prefers phone call during morning drive; enjoys jazz vinyl."
+            ),
+            Birthday(
+                id = "bday_marco",
+                personName = "Marco Rossi",
+                phoneNumber = "+15550127744",
+                birthMonth = 2,
+                birthDay = 29,
+                birthYear = 1992,
+                giftReminderDaysBefore = 3,
+                preferredTriggerContext = BirthdayTriggerContext.HOME_ARRIVE.key,
+                notes = "Leap-year birthday! Celebrates on Feb 28 in non-leap years."
+            )
+        )
+    }
+
     fun decoyPlaces(): List<SmartPlace> = listOf(
         SmartPlace(
             id = "decoy_home",
