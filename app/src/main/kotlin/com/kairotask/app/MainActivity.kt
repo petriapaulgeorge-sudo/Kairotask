@@ -253,23 +253,34 @@ private fun MainFourTabShell(
         }
     }
 
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
+
     Scaffold(
+        containerColor = surfaces.canvas,
         floatingActionButton = {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Dual Thumb-Zone Floating Action Dock: Primary '+ New Task' pill + compact Voice Mic button side-by-side
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SmallFloatingActionButton(
+                Surface(
                     onClick = onLaunchVoiceCapture,
-                    containerColor = KairotaskColors.KairosAmber,
-                    contentColor = Color(0xFF0B1120)
+                    shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.PillShape,
+                    color = KairotaskColors.KairosAmber,
+                    contentColor = Color(0xFF0B1120),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(54.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.Mic,
-                        contentDescription = stringResource(UiR.string.cd_instant_voice)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = stringResource(UiR.string.cd_instant_voice),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
-                FloatingActionButton(
+
+                ExtendedFloatingActionButton(
                     onClick = {
                         if (currentRoute != KairoTab.HERE_NOW.route) {
                             navController.navigate(KairoTab.HERE_NOW.route) {
@@ -280,32 +291,59 @@ private fun MainFourTabShell(
                         }
                         onTriggerQuickAdd()
                     },
+                    shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.PillShape,
                     containerColor = KairotaskColors.ElectricIndigo,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = stringResource(UiR.string.cd_quick_capture)
-                    )
-                }
+                    contentColor = Color.White,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                    modifier = Modifier.height(54.dp),
+                    icon = {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "New Task",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                )
             }
         },
         bottomBar = {
-            NavigationBar {
-                KairoTab.entries.forEach { tab ->
-                    val label = stringResource(tab.labelRes)
-                    NavigationBarItem(
-                        selected = currentRoute == tab.route,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(tab.icon, contentDescription = label) },
-                        label = { Text(label) }
-                    )
+            Column {
+                HorizontalDivider(
+                    thickness = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.HairlineWidth,
+                    color = surfaces.cardBorder
+                )
+                NavigationBar(
+                    containerColor = surfaces.card,
+                    tonalElevation = 0.dp
+                ) {
+                    KairoTab.entries.forEach { tab ->
+                        val label = stringResource(tab.labelRes)
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = label) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = KairotaskColors.ElectricIndigo,
+                                selectedTextColor = KairotaskColors.ElectricIndigo,
+                                indicatorColor = KairotaskColors.ElectricIndigo.copy(alpha = 0.14f),
+                                unselectedIconColor = surfaces.mutedInk,
+                                unselectedTextColor = surfaces.mutedInk
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -325,6 +363,14 @@ private fun MainFourTabShell(
                     onOpenStats = onOpenStats,
                     onOpenBirthdays = onOpenBirthdays,
                     onLaunchVoiceCapture = onLaunchVoiceCapture,
+                    onOpenWalkToCar = {
+                        navController.navigate(KairoTab.MAP.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                        onWalkToCarHandled()
+                    },
                     onSensitiveScreenChanged = onSensitiveScreenChanged
                 )
             }

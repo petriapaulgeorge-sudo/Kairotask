@@ -588,11 +588,9 @@ private fun AutoParkingPinCard(
 
     val remainingMin = pin.meterExpiresAtEpochMs?.let { ((it - nowMs) / 60_000L).coerceAtLeast(0L) }
 
-    ElevatedCard(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = KairotaskColors.KairosAmber.copy(alpha = 0.14f)
-        ),
+    com.kairotask.app.core.ui.components.BentoCard(
+        containerColor = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.KairosAmber),
+        borderColor = KairotaskColors.KairosAmber.copy(alpha = 0.45f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -620,6 +618,7 @@ private fun AutoParkingPinCard(
                     onUpdateNote(it)
                 },
                 label = { Text("Floor / Garage Zone Note") },
+                shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -631,22 +630,30 @@ private fun AutoParkingPinCard(
             ) {
                 Text(
                     text = if (remainingMin != null) "Meter: ${remainingMin}m left" else "Meter: Off",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     color = if (remainingMin != null && remainingMin <= 10L) KairotaskColors.DangerRed else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                AssistChip(onClick = { onSetMeter(30) }, label = { Text("30m") })
-                AssistChip(onClick = { onSetMeter(60) }, label = { Text("1h") })
-                AssistChip(onClick = { onSetMeter(120) }, label = { Text("2h") })
+                AssistChip(onClick = { onSetMeter(30) }, label = { Text("30m", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")) })
+                AssistChip(onClick = { onSetMeter(60) }, label = { Text("1h", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")) })
+                AssistChip(onClick = { onSetMeter(120) }, label = { Text("2h", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")) })
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onWalkToCar, modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = onWalkToCar,
+                    shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Walk to Car")
                 }
-                OutlinedButton(onClick = onNavigateExternal, modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = onNavigateExternal,
+                    shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Open Maps")

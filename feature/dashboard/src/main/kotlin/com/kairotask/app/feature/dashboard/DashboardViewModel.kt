@@ -31,11 +31,13 @@ data class DashboardUiState(
     val carProfiles: List<CarBluetoothProfile> = emptyList(),
     val nfcTags: List<NfcTagAnchor> = emptyList(),
     val activeParkingPin: ParkingPin? = null,
+    val nextScheduledTaskWithin2Hours: Task? = null,
     val selectedFilter: DashboardFilterChip = DashboardFilterChip.ALL,
     val selectedKindFilter: TaskKindFilter = TaskKindFilter.ALL,
     val displayPrefs: TabDisplayPreferences = TabDisplayPreferences(layout = DisplayLayoutMode.LIST),
     val activeFocusSession: com.kairotask.app.core.database.FocusTimerSession? = null,
-    val currentPlaceLabel: String = "Evaluating context...",
+    val currentPlaceLabel: String = "✨ Anytime & Focus",
+    val activePlaceWifiAnchored: Boolean = false,
     val isInCar: Boolean = false,
     val settings: GlobalAutomationSettings = GlobalAutomationSettings(),
     val billingState: BillingState = BillingState(),
@@ -82,6 +84,7 @@ class DashboardViewModel @Inject constructor(
     ) { core, settings, (filter, kindFilter), billing, security ->
         val now = System.currentTimeMillis()
         val ldt = LocalDateTime.now()
+        val zone = ZoneId.systemDefault()
         val presenceMap = core.places.associate { place ->
             place.id to PlacePresenceState(
                 placeId = place.id,
@@ -98,7 +101,7 @@ class DashboardViewModel @Inject constructor(
             minuteOfDay = ldt.hour * 60 + ldt.minute,
             dayOfWeekIso = ldt.dayOfWeek.value,
             dayOfYear = ldt.dayOfYear,
-            timezoneOffsetHours = ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds / 3600.0,
+            timezoneOffsetHours = zone.rules.getOffset(java.time.Instant.now()).totalSeconds / 3600.0,
             places = core.places.associateBy { it.id },
             placePresence = presenceMap,
             carState = CarSessionState(connectedProfileId = activeCar?.id),
@@ -124,17 +127,26 @@ class DashboardViewModel @Inject constructor(
 
         val activeTasks = core.tasks.filter { it.status == TaskStatus.ACTIVE || it.status == TaskStatus.SNOOZED }
         val activePlaces = core.places.filter { it.isCurrentlyInside }
+        val firstActivePlace = activePlaces.firstOrNull()
+        val wifiAnchored = firstActivePlace != null && (!firstActivePlace.wifiBssid.isNullOrBlank() || !firstActivePlace.wifiSsid.isNullOrBlank())
         val currentPlaceLabel = when {
-            activeCar != null -> "Driving • ${activeCar.name}"
-            activePlaces.isNotEmpty() -> {
-                val p = activePlaces.first()
-                val anchor = if (!p.wifiSsid.isNullOrBlank()) " (${p.wifiSsid})" else ""
-                "At ${p.name}$anchor"
-            }
-            else -> "On the move • Zero-cloud active"
+            activeCar != null -> "🚗 In Car • Hands-Free Mode"
+            firstActivePlace != null && wifiAnchored -> "📍 At ${firstActivePlace.name} • Wi-Fi Anchored"
+            firstActivePlace != null -> "📍 At ${firstActivePlace.name}"
+            else -> "✨ Anytime & Focus"
         }
 
-        val dayStart = ldt.toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // Detect any time-scheduled task starting within the next 2 hours for the 2-column Bento row
+        val twoHoursFromNow = now + 2 * 3_600_000L
+        val nextScheduledWithin2h = activeTasks
+            .filter { t ->
+                val startMs = t.dueAtEpochMs ?: return@filter false
+                startMs in (now - 15 * 60_000L)..twoHoursFromNow &&
+                    (t.schedulingMode == TaskSchedulingMode.PLANNED || t.dueAtEpochMs != null)
+            }
+            .minByOrNull { it.dueAtEpochMs ?: Long.MAX_VALUE }
+
+        val dayStart = ldt.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         val completedToday = core.tasks.count { (it.lastCompletedAtEpochMs ?: 0L) >= dayStart }
         val totalAttachments = core.tasks.sumOf { it.attachments.size }
 
@@ -148,10 +160,12 @@ class DashboardViewModel @Inject constructor(
             carProfiles = core.cars,
             nfcTags = core.nfc,
             activeParkingPin = core.pin,
+            nextScheduledTaskWithin2Hours = nextScheduledWithin2h,
             selectedFilter = filter,
             selectedKindFilter = kindFilter,
             displayPrefs = settings.tab1DisplayPrefs,
             currentPlaceLabel = currentPlaceLabel,
+            activePlaceWifiAnchored = wifiAnchored,
             isInCar = activeCar != null,
             settings = settings,
             billingState = billing,
@@ -286,7 +300,9 @@ class DashboardViewModel @Inject constructor(
     fun createQuickTask(
         rawInput: String,
         chosenEmoji: String? = null,
-        isEmojiUserLocked: Boolean = false
+        isEmojiUserLocked: Boolean = false,
+        schedulingMode: TaskSchedulingMode = TaskSchedulingMode.INBOX,
+        scheduledStartMinute: Int? = null
     ) {
         if (rawInput.isBlank()) return
         viewModelScope.launch {
@@ -301,6 +317,22 @@ class DashboardViewModel @Inject constructor(
                     input = parsed.title,
                     preferredLanguageTag = languageManager.currentLanguageTag.value
                 ).primaryEmoji
+            val zone = ZoneId.systemDefault()
+            val today = java.time.LocalDate.now()
+            val resolvedStartMin = if (schedulingMode == TaskSchedulingMode.PLANNED) {
+                scheduledStartMinute ?: ((LocalDateTime.now().hour + 1).coerceAtMost(22) * 60)
+            } else {
+                null
+            }
+            val dueEpoch = when (schedulingMode) {
+                TaskSchedulingMode.PLANNED -> {
+                    val m = resolvedStartMin ?: 540
+                    today.atTime((m / 60).coerceIn(0, 23), (m % 60).coerceIn(0, 59))
+                        .atZone(zone).toInstant().toEpochMilli()
+                }
+                TaskSchedulingMode.ALL_DAY -> today.atStartOfDay(zone).toInstant().toEpochMilli()
+                TaskSchedulingMode.INBOX -> null
+            }
             val task = Task(
                 title = parsed.title,
                 emoji = resolvedEmoji,
@@ -308,6 +340,9 @@ class DashboardViewModel @Inject constructor(
                 priority = parsed.priority,
                 estimatedMinutes = parsed.estimatedMinutes,
                 energyLevel = parsed.energyLevel,
+                schedulingMode = schedulingMode,
+                scheduledStartMinute = resolvedStartMin,
+                dueAtEpochMs = dueEpoch,
                 isPrivate = parsed.isPrivate,
                 isWorkRelated = parsed.isWorkRelated,
                 triggerRule = parsed.triggerRule,
@@ -318,7 +353,7 @@ class DashboardViewModel @Inject constructor(
             snackbarMessage.value = if (parsed.recognizedTokens.isNotEmpty()) {
                 "Added $resolvedEmoji '${task.title}' as $kindLabel"
             } else {
-                "Added $resolvedEmoji '${task.title}' to To-Do Inbox"
+                "Added $resolvedEmoji '${task.title}' (${schedulingMode.displayName})"
             }
         }
     }
@@ -393,6 +428,81 @@ class DashboardViewModel @Inject constructor(
                 )
             )
             snackbarMessage.value = "Snoozed '${task.title}' for 1 hour"
+        }
+    }
+
+    fun snoozeTaskTonight(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val nowLdt = LocalDateTime.now()
+            val targetDate = if (nowLdt.hour >= 20) nowLdt.toLocalDate().plusDays(1) else nowLdt.toLocalDate()
+            val tonightMs = targetDate.atTime(20, 0).atZone(zone).toInstant().toEpochMilli()
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.SNOOZED,
+                    snoozedUntilEpochMs = tonightMs,
+                    snoozeTargetPlaceId = null,
+                    snoozeUntilCar = false,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Snoozed '${task.title}' until Tonight 20:00"
+        }
+    }
+
+    fun snoozeTaskTomorrowMorning(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val tomorrowMs = java.time.LocalDate.now().plusDays(1)
+                .atTime(8, 30)
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.SNOOZED,
+                    snoozedUntilEpochMs = tomorrowMs,
+                    snoozeTargetPlaceId = null,
+                    snoozeUntilCar = false,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Snoozed '${task.title}' until Tomorrow 08:30"
+        }
+    }
+
+    fun snoozeTaskUntilCar(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.SNOOZED,
+                    snoozedUntilEpochMs = null,
+                    snoozeTargetPlaceId = null,
+                    snoozeUntilCar = true,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Snoozed '${task.title}' until you enter your Car"
+        }
+    }
+
+    fun snoozeTaskUntilHome(task: Task) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val homePlace = uiState.value.places.firstOrNull { it.category == PlaceCategory.HOME }
+            repository.upsertTask(
+                task.copy(
+                    status = TaskStatus.SNOOZED,
+                    snoozedUntilEpochMs = null,
+                    snoozeTargetPlaceId = homePlace?.id ?: "place_home",
+                    snoozeUntilCar = false,
+                    updatedAtEpochMs = now
+                )
+            )
+            snackbarMessage.value = "Snoozed '${task.title}' until you arrive Home"
         }
     }
 

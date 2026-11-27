@@ -123,7 +123,10 @@ fun SystemScreen(
         onDispose { onSensitiveScreenChanged(false) }
     }
 
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
+
     Scaffold(
+        containerColor = surfaces.canvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
@@ -131,8 +134,13 @@ fun SystemScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(
+                start = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+                end = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+                top = 12.dp,
+                bottom = 104.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BentoGridGap)
         ) {
             item {
                 Text(stringResource(UiR.string.settings_vault_title), style = MaterialTheme.typography.headlineMedium)

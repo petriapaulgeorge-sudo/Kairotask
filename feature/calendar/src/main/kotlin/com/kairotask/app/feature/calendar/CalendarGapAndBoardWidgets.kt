@@ -44,17 +44,18 @@ internal fun FreeTimeGapTimelineCard(
     onSlotInboxTask: (Task, FreeTimeGap) -> Unit
 ) {
     var showInboxSuggestions by remember { mutableStateOf(false) }
-    val outlineColor = KairotaskColors.EmeraldMint.copy(alpha = 0.65f)
+    val outlineColor = KairotaskColors.EmeraldMint.copy(alpha = 0.58f)
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Dashed border outline
+        // Clean 14.dp dashed border outline
         Canvas(modifier = Modifier.matchParentSize()) {
             drawRoundRect(
                 color = outlineColor,
-                cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
                 style = Stroke(
-                    width = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                    width = 1.4.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
                 )
             )
         }
@@ -70,31 +71,52 @@ internal fun FreeTimeGapTimelineCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onCreateInGap(gap) },
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
-                        text = "${gap.formattedDuration} • + Create a task",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = gap.formattedDuration,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
-                        color = KairotaskColors.EmeraldMint,
-                        modifier = Modifier.clickable { onCreateInGap(gap) }
+                        color = KairotaskColors.EmeraldMint
                     )
                     Text(
                         text = "${gap.startTimeLabel} – ${gap.endTimeLabel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = surfaces.mutedInk
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = { onCreateInGap(gap) },
+                        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.PillShape,
+                        color = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.EmeraldMint)
+                    ) {
+                        Text(
+                            text = "+ Schedule",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = KairotaskColors.EmeraldMint,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+
                     if (gap.suggestedInboxTasks.isNotEmpty()) {
                         Surface(
                             onClick = { showInboxSuggestions = !showInboxSuggestions },
-                            shape = RoundedCornerShape(999.dp),
-                            color = KairotaskColors.ElectricIndigo.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.45f))
+                            shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.PillShape,
+                            color = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.ElectricIndigo),
+                            border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.4f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -106,23 +128,12 @@ internal fun FreeTimeGapTimelineCard(
                                 )
                                 Text(
                                     text = "Fit from Inbox (${gap.suggestedInboxTasks.size})",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = KairotaskColors.ElectricIndigo,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
-                    }
-
-                    FilledTonalIconButton(
-                        onClick = { onCreateInGap(gap) },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "Create task in gap",
-                            modifier = Modifier.size(16.dp)
-                        )
                     }
                 }
             }
@@ -131,20 +142,20 @@ internal fun FreeTimeGapTimelineCard(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "1-tap slot matching Inbox tasks into ${gap.startTimeLabel}:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = surfaces.mutedInk
                     )
                     gap.suggestedInboxTasks.forEach { candidate ->
                         Surface(
                             onClick = { onSlotInboxTask(candidate, gap) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                            color = surfaces.card,
+                            border = BorderStroke(1.dp, surfaces.cardBorder)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -159,13 +170,13 @@ internal fun FreeTimeGapTimelineCard(
                                     )
                                     Text(
                                         text = "~${candidate.estimatedMinutes}m • fits ${gap.formattedDuration}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = surfaces.mutedInk
                                     )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = KairotaskColors.EmeraldMint.copy(alpha = 0.16f)
+                                    color = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.EmeraldMint)
                                 ) {
                                     Text(
                                         text = "Slot +",
@@ -204,6 +215,7 @@ internal fun GapTaskCreatorSheet(
         colorHex: String
     ) -> Unit
 ) {
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
     var title by remember { mutableStateOf("") }
     var emoji by remember { mutableStateOf(Task.DEFAULT_EMOJI) }
     var isEmojiLocked by remember { mutableStateOf(false) }
@@ -222,7 +234,11 @@ internal fun GapTaskCreatorSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BottomSheetShape,
+        containerColor = surfaces.card
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -236,12 +252,12 @@ internal fun GapTaskCreatorSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            // 3-Mode Top Pill Switcher: Planned / All-day / Inbox
+            // 3-Mode Top Pill Switcher: Inbox / All-day / Planned
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val modes = listOf(
-                    TaskSchedulingMode.PLANNED,
+                    TaskSchedulingMode.INBOX,
                     TaskSchedulingMode.ALL_DAY,
-                    TaskSchedulingMode.INBOX
+                    TaskSchedulingMode.PLANNED
                 )
                 modes.forEachIndexed { idx, m ->
                     SegmentedButton(

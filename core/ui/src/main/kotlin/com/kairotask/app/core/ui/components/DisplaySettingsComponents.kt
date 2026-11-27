@@ -119,7 +119,10 @@ fun DisplaySettingsBottomSheet(
     onUpdatePrefs: (TabDisplayPreferences) -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BottomSheetShape
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

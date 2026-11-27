@@ -138,3 +138,24 @@ Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro license
   - **Glance Widgets, Notifications & Wear OS Companion:** Changing language fires `LanguageManager`'s listener inside `KairotaskApp`, immediately refreshing all 3 Jetpack Glance widgets (`localizedForTag`) and pushing the updated `languageTag` inside `WearHereNowSnapshot` over Bluetooth so `:wear` (`WearMainActivity`, `KairotaskMicTileService`, `WearVoiceInputActivity`) refreshes its labels, speech locale, and RTL `LocalLayoutDirection` (for Arabic).
   - **RTL Layout Audit:** Both phone and watch manifests declare `android:supportsRtl="true"`, Compose screens use logical `start`/`end` spacing exclusively, and directional icons use `Icons.AutoMirrored.Rounded.*`.
 
+---
+
+## 9. Kairotask v6 Visual Polish & Tactile Bento Minimalism
+
+- **Centralized Design Tokens (`KairotaskDesignTokens`, `LocalKairotaskSurfaces`, `Theme.Kairotask`):**
+  - **Surface Elevation & `1.dp` Hairline Borders:** Light Mode (`#F8FAFC` canvas / `#FFFFFF` Bento cards / `#E2E8F0` border / `#0F172A` ink), Obsidian Dark (`#0B1120` canvas / `#131C31` cards / `#1E293B` inner-glow border / `#F8FAFC` ink), AMOLED Pitch Black (`#000000` canvas / `#0C0C0E` cards / `#1F1F23` borders), plus 14% alpha semantic container tints (`#4F46E5`, `#F59E0B`, `#10B981`, `#EF4444`).
+  - **Strict Geometry & Spacing Scale:** `20.dp` Bento cards, `14.dp` task rows / pills / emoji tiles, `28.dp` top-corner modal bottom sheets, `16.dp` screen margin, `12.dp` Bento grid gap, `16.dp` card padding, and OpenType tabular numerals (`fontFeatureSettings = "tnum"`) across all clocks, durations, focus timers, parking meter countdowns, and streak counters.
+- **Tab 1 ("Here & Now") Bento Grid (`DashboardBentoWidgets.kt`, `DashboardScreen.kt`):**
+  - Top Context Hero Bento card with animated `LivePulseDot` (`📍 At Home • Wi-Fi Anchored`, `🚗 In Car • Hands-Free Mode`, `✨ Anytime & Focus`) and trailing `CircularDayProgressRing` (`4/7`).
+  - Dynamic 2-column Quick-Glance Bento row pairing a live Parking Timer / *Walk to Car* card (or next scheduled task `<= 2h` countdown) beside a 2×2 Quick Filter Bento (`< 15m`, `Low Energy`, `To-Do`, `Reminders`).
+  - Tactile task cards (`42.dp` `14%`-tinted rounded-square emoji tile, crisp 2-line title + single clean metadata row with subtask bar & `🔒` badge, trailing `26.dp` `TactileSpringCheckbox` inside a `48.dp` touch target).
+- **Tab 2 ("My Day") Structured-Style Spatial Flow (`StructuredTimelineComponents.kt`, `CalendarScreen.kt`):**
+  - Interactive 7-day horizontal strip with per-day circular completion rings (`completionRatioByDate`) around tabular date numbers.
+  - Continuous `2.dp` vertical rail linking `44.dp` rounded-square tinted emoji nodes with tabular time-range cards (`09:00 – 09:45 • 45m`), glowing Kairos Amber (`#F59E0B`) live current-time line + pill, and `14.dp` dashed free-time gap cards (`+ Schedule` & `Fit from Inbox`).
+- **Thumb-Zone Ergonomics & Progressive Disclosure (`MainActivity.kt`, `TaskEditorSheet.kt`, `DashboardScreen.kt`):**
+  - Dual thumb-zone floating action dock pairing `+ New Task` pill side-by-side with compact `🎙️` Voice Capture above the hairline-bordered navigation bar.
+  - Streamlined Quick-Add & Task Editor bottom sheets (`Title` + live 5-emoji bar + `Inbox`/`All-day`/`Planned` pills + 1-tap `@Home`/`@Car`/`@Market`/`@Call` chips) hiding advanced controls behind expandable `ProgressiveAccordionPill` accordions (`+ Trigger`, `+ Repeat`, `+ Subtasks`, `+ Vault`, `+ Notes`).
+- **Tactile Micro-Animations, Bidirectional Swipes & Haptics (`BentoComponents.kt`, `DashboardBentoWidgets.kt`):**
+  - Spring-animated checkbox fill & Canvas checkmark stroke draw (`dampingRatio = 0.55f, stiffness = 420f`), `Modifier.animateItem()`, `HapticFeedbackType.LongPress`, Canvas Kairos spark celebration banner (`AllClearCelebrationBanner`), and RTL-safe `SwipeToDismissBox` (Start → End Emerald complete, End → Start Kairos Amber **Quick Context Snooze Sheet**).
+
+

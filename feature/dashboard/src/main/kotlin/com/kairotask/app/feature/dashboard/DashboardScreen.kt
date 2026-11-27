@@ -64,6 +64,7 @@ fun DashboardScreen(
     onOpenStats: () -> Unit = {},
     onOpenBirthdays: () -> Unit = {},
     onLaunchVoiceCapture: () -> Unit = {},
+    onOpenWalkToCar: () -> Unit = {},
     onSensitiveScreenChanged: (Boolean) -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -73,10 +74,12 @@ fun DashboardScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
 
     var showQuickAddSheet by remember { mutableStateOf(false) }
     var showDisplaySettings by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
+    var snoozingTask by remember { mutableStateOf<Task?>(null) }
     var promotingTodoTask by remember { mutableStateOf<Task?>(null) }
     var pendingStepUpTask by remember { mutableStateOf<Task?>(null) }
     var pendingStepUpAttachment by remember { mutableStateOf<VaultAttachment?>(null) }
@@ -86,6 +89,19 @@ fun DashboardScreen(
     var showSetupPinForPrivateDialog by remember { mutableStateOf(false) }
     var setupPinError by remember { mutableStateOf<String?>(null) }
     var pendingPrivateEnableCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // Track when the user completes their final active task of the day for the Kairos celebration banner
+    var sawActiveTasksBefore by remember { mutableStateOf(false) }
+    var showAllClearCelebration by remember { mutableStateOf(false) }
+    val totalActiveNow = state.todoCount + state.reminderCount
+    LaunchedEffect(totalActiveNow, state.completedTodayCount) {
+        if (totalActiveNow > 0) {
+            sawActiveTasksBefore = true
+            showAllClearCelebration = false
+        } else if (sawActiveTasksBefore && state.completedTodayCount > 0) {
+            showAllClearCelebration = true
+        }
+    }
 
     LaunchedEffect(showQuickAddTrigger) {
         if (showQuickAddTrigger) {
@@ -147,7 +163,22 @@ fun DashboardScreen(
         }
     }
 
+    fun handleActionLink(link: TaskActionLink) {
+        when (link.type) {
+            ActionLinkType.DIAL_CONTACT -> {
+                val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
+            }
+            ActionLinkType.NAVIGATE_TO_PLACE -> {
+                val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+            ActionLinkType.NONE -> Unit
+        }
+    }
+
     Scaffold(
+        containerColor = surfaces.canvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
@@ -155,15 +186,21 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                start = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+                end = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+                top = 12.dp,
+                bottom = 104.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BentoGridGap)
         ) {
-            // Context Header Card with Display Layout, Voice, Birthdays & Trophy shortcuts
-            item {
-                ContextHeroCard(
+            // 1. Top Context Hero Bento Card (Live Pulse Dot + Daily Circular Progress Ring)
+            item(key = "bento_context_hero") {
+                BentoContextHeroCard(
                     currentPlaceLabel = state.currentPlaceLabel,
                     isInCar = state.isInCar,
-                    activeCount = state.prioritizedTasks.size,
+                    wifiAnchored = state.activePlaceWifiAnchored,
+                    activeCount = totalActiveNow,
                     completedToday = state.completedTodayCount,
                     vacationModeEnabled = state.settings.vacationFocusModeEnabled,
                     layoutLabel = state.displayPrefs.layout.displayName,
@@ -171,19 +208,33 @@ fun DashboardScreen(
                     onOpenDisplaySettings = { showDisplaySettings = true },
                     onOpenStats = onOpenStats,
                     onOpenBirthdays = onOpenBirthdays,
-                    onLaunchVoiceCapture = onLaunchVoiceCapture,
                     onOpenNewTask = { editingTask = Task(title = "") }
                 )
             }
 
-            // Live Ticking Built-In Focus Timer Pill (whenever a session is active)
+            // 2. Dynamic 2-Column Contextual Quick-Glance Bento Row (Parking Pin OR Next Task <= 2h)
+            if (state.activeParkingPin != null || state.nextScheduledTaskWithin2Hours != null) {
+                item(key = "bento_quick_glance_row") {
+                    ContextualQuickGlanceBentoRow(
+                        parkingPin = state.activeParkingPin,
+                        nextScheduledTask = state.nextScheduledTaskWithin2Hours,
+                        selectedFilter = state.selectedFilter,
+                        selectedKindFilter = state.selectedKindFilter,
+                        onOpenWalkToCar = onOpenWalkToCar,
+                        onOpenTask = ::openTaskWithPrivacyGuard,
+                        onSelectFilter = viewModel::selectFilter,
+                        onSelectKindFilter = viewModel::selectKindFilter
+                    )
+                }
+            }
+
+            // 3. Live Ticking Built-In Focus Timer Bento Banner (Tabular Numerals)
             val focusSession = state.activeFocusSession
             if (focusSession != null) {
                 item(key = "active_focus_timer_banner") {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = KairotaskColors.ElectricIndigo.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.5f)),
+                    com.kairotask.app.core.ui.components.BentoCard(
+                        containerColor = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.ElectricIndigo),
+                        borderColor = KairotaskColors.ElectricIndigo.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -205,8 +256,8 @@ fun DashboardScreen(
                                 Text(
                                     text = "Elapsed ${focusSession.elapsedFormatted} • Remaining ${focusSession.remainingFormatted}" +
                                         if (focusSession.isPaused) " (Paused)" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = surfaces.mutedInk
                                 )
                             }
                             IconButton(
@@ -230,20 +281,29 @@ fun DashboardScreen(
                 }
             }
 
-            // Subtle Founder's 48h Pro Banner for non-Pro users
+            // 4. Tasteful Kairos Particle Celebration Banner when final task of the day is cleared
+            if (showAllClearCelebration) {
+                item(key = "all_clear_celebration") {
+                    com.kairotask.app.core.ui.components.AllClearCelebrationBanner(
+                        completedCount = state.completedTodayCount
+                    )
+                }
+            }
+
+            // 5. Subtle Founder's 48h Pro Banner for non-Pro users
             if (!state.billingState.isProUnlocked && state.billingState.isFounderOfferEligible) {
-                item {
+                item(key = "founder_offer_bento") {
                     val hrs = (state.billingState.founderOfferRemainingMs / 3_600_000L).coerceAtLeast(1L)
-                    Surface(
+                    com.kairotask.app.core.ui.components.BentoCard(
                         onClick = onOpenProPaywall,
-                        shape = RoundedCornerShape(16.dp),
-                        color = KairotaskColors.KairosAmber.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, KairotaskColors.KairosAmber.copy(alpha = 0.55f))
+                        containerColor = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.KairosAmber),
+                        borderColor = KairotaskColors.KairosAmber.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -251,13 +311,13 @@ fun DashboardScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Founder's 48h Offer • ${state.billingState.founderPrice} Lifetime",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "${hrs}h left — Unlimited Places, Car BT, Compound Rules & Vault",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = surfaces.mutedInk
                                 )
                             }
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
@@ -266,45 +326,48 @@ fun DashboardScreen(
                 }
             }
 
-            // Dedicated Separation Pill Bar: All | To-Do (Inbox) | Smart Reminders
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    TaskKindFilter.entries.forEachIndexed { idx, kind ->
-                        val label = when (kind) {
-                            TaskKindFilter.ALL -> "All (${state.todoCount + state.reminderCount})"
-                            TaskKindFilter.TODO_ONLY -> "To-Do (${state.todoCount})"
-                            TaskKindFilter.REMINDERS_ONLY -> "Reminders (${state.reminderCount})"
+            // 6. Clean Separation Pill Bar: All | To-Do | Reminders + Energy/Time Filter Chips
+            item(key = "filter_pills_bar") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        TaskKindFilter.entries.forEachIndexed { idx, kind ->
+                            val label = when (kind) {
+                                TaskKindFilter.ALL -> "All ($totalActiveNow)"
+                                TaskKindFilter.TODO_ONLY -> "To-Do (${state.todoCount})"
+                                TaskKindFilter.REMINDERS_ONLY -> "Reminders (${state.reminderCount})"
+                            }
+                            SegmentedButton(
+                                selected = state.selectedKindFilter == kind,
+                                onClick = { viewModel.selectKindFilter(kind) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, TaskKindFilter.entries.size)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                                )
+                            }
                         }
-                        SegmentedButton(
-                            selected = state.selectedKindFilter == kind,
-                            onClick = { viewModel.selectKindFilter(kind) },
-                            shape = SegmentedButtonDefaults.itemShape(idx, TaskKindFilter.entries.size)
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DashboardFilterChip.entries.forEach { chip ->
+                            FilterChip(
+                                selected = state.selectedFilter == chip,
+                                onClick = { viewModel.selectFilter(chip) },
+                                shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                                label = { Text(chip.label, style = MaterialTheme.typography.labelMedium) }
+                            )
                         }
                     }
                 }
             }
 
-            // Energy & Duration Filter Chips
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DashboardFilterChip.entries.forEach { chip ->
-                        FilterChip(
-                            selected = state.selectedFilter == chip,
-                            onClick = { viewModel.selectFilter(chip) },
-                            label = { Text(chip.label) }
-                        )
-                    }
-                }
-            }
-
-            // 3-Way Layout Switcher: Board (Kanban) / Calendar Preview / List
+            // 7. 3-Way Layout Switcher: Board (Kanban) / Calendar Preview / Tactile Bento List
             when (state.displayPrefs.layout) {
                 DisplayLayoutMode.BOARD -> {
                     item(key = "dashboard_kanban_board") {
@@ -344,11 +407,7 @@ fun DashboardScreen(
                         .filter { it.task.schedulingMode == TaskSchedulingMode.PLANNED || it.task.dueAtEpochMs != null }
                         .sortedBy { it.task.scheduledStartMinute ?: Int.MAX_VALUE }
                     item(key = "dashboard_calendar_preview_hdr") {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        com.kairotask.app.core.ui.components.BentoCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -359,51 +418,33 @@ fun DashboardScreen(
                                     Text("Scheduled Agenda View", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(
                                         text = "${plannedToday.size} timed / scheduled tasks • Switch to Calendar tab for full Month & Free-Time Gaps",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                        color = surfaces.mutedInk
                                     )
                                 }
                             }
                         }
                     }
                     items(plannedToday, key = { "cal_prev_${it.task.id}" }) { item ->
-                        PrioritizedTaskCard(
+                        TactileSwipeableTaskCard(
                             prioritized = item,
-                            onComplete = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.completeTask(item.task)
-                            },
+                            onComplete = { viewModel.completeTask(item.task) },
+                            onOpenContextSnooze = { snoozingTask = item.task },
                             onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
-                            onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
                             onMakeReminderClick = { promotingTodoTask = item.task },
-                            onActionLinkClick = { link ->
-                                when (link.type) {
-                                    ActionLinkType.DIAL_CONTACT -> {
-                                        val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
-                                    }
-                                    ActionLinkType.NAVIGATE_TO_PLACE -> {
-                                        val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                                    }
-                                    ActionLinkType.NONE -> Unit
-                                }
-                            },
-                            onSnooze1h = { viewModel.snoozeTaskOneHour(item.task) },
+                            onActionLinkClick = ::handleActionLink,
                             onDecayReschedule = { viewModel.rescheduleDecayedTask(item.task) },
                             onDecayChangeContext = { openTaskWithPrivacyGuard(item.task) },
-                            onDecayArchive = { viewModel.archiveTask(item.task) }
+                            onDecayArchive = { viewModel.archiveTask(item.task) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
 
                 DisplayLayoutMode.LIST -> {
-                    if (state.prioritizedTasks.isEmpty()) {
-                        item {
-                            ElevatedCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp)
-                            ) {
+                    if (state.prioritizedTasks.isEmpty() && !showAllClearCelebration) {
+                        item(key = "empty_filter_bento") {
+                            com.kairotask.app.core.ui.components.BentoCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -415,13 +456,13 @@ fun DashboardScreen(
                                         Icons.Rounded.CheckCircleOutline,
                                         contentDescription = null,
                                         tint = KairotaskColors.EmeraldMint,
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.size(38.dp)
                                     )
                                     Text("All clear for this filter", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "Tap + to capture a calm To-Do or add @Home / !high to create a Smart Reminder.",
+                                        "Tap + New Task to capture a calm To-Do or attach @Home / @Car for context automation.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = surfaces.mutedInk
                                     )
                                 }
                             }
@@ -429,37 +470,50 @@ fun DashboardScreen(
                     }
 
                     items(state.prioritizedTasks, key = { it.task.id }) { item ->
-                        PrioritizedTaskCard(
+                        TactileSwipeableTaskCard(
                             prioritized = item,
-                            onComplete = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.completeTask(item.task)
-                            },
+                            onComplete = { viewModel.completeTask(item.task) },
+                            onOpenContextSnooze = { snoozingTask = item.task },
                             onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
-                            onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
                             onMakeReminderClick = { promotingTodoTask = item.task },
-                            onActionLinkClick = { link ->
-                                when (link.type) {
-                                    ActionLinkType.DIAL_CONTACT -> {
-                                        val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
-                                    }
-                                    ActionLinkType.NAVIGATE_TO_PLACE -> {
-                                        val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                                    }
-                                    ActionLinkType.NONE -> Unit
-                                }
-                            },
-                            onSnooze1h = { viewModel.snoozeTaskOneHour(item.task) },
+                            onActionLinkClick = ::handleActionLink,
                             onDecayReschedule = { viewModel.rescheduleDecayedTask(item.task) },
                             onDecayChangeContext = { openTaskWithPrivacyGuard(item.task) },
-                            onDecayArchive = { viewModel.archiveTask(item.task) }
+                            onDecayArchive = { viewModel.archiveTask(item.task) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
         }
+    }
+
+    // Quick Context Snooze Bottom Sheet (triggered via End -> Start swipe)
+    snoozingTask?.let { target ->
+        QuickContextSnoozeSheet(
+            task = target,
+            onSnooze1Hour = {
+                viewModel.snoozeTaskOneHour(target)
+                snoozingTask = null
+            },
+            onSnoozeTonight = {
+                viewModel.snoozeTaskTonight(target)
+                snoozingTask = null
+            },
+            onSnoozeTomorrowMorning = {
+                viewModel.snoozeTaskTomorrowMorning(target)
+                snoozingTask = null
+            },
+            onSnoozeUntilCar = {
+                viewModel.snoozeTaskUntilCar(target)
+                snoozingTask = null
+            },
+            onSnoozeUntilHome = {
+                viewModel.snoozeTaskUntilHome(target)
+                snoozingTask = null
+            },
+            onDismiss = { snoozingTask = null }
+        )
     }
 
     if (showDisplaySettings) {
@@ -489,14 +543,23 @@ fun DashboardScreen(
         )
     }
 
-    // Quick-Capture Offline NLP + Live Multilingual Emoji Sheet
+    // Streamlined Quick-Capture Sheet (Title + Live 5-Emoji Bar + 3 Mode Pills + 1-Tap Context Chips)
     if (showQuickAddSheet) {
         QuickCaptureBottomSheet(
             knownPlaces = state.places,
             knownNfcTags = state.nfcTags,
             onDismiss = { showQuickAddSheet = false },
-            onSubmit = { raw, emoji, locked ->
-                viewModel.createQuickTask(raw, emoji, locked)
+            onOpenFullEditor = { draftTitle, draftEmoji, draftLocked, draftMode ->
+                showQuickAddSheet = false
+                editingTask = Task(
+                    title = draftTitle.trim(),
+                    emoji = draftEmoji,
+                    isEmojiUserLocked = draftLocked,
+                    schedulingMode = draftMode
+                )
+            },
+            onSubmit = { raw, emoji, locked, mode ->
+                viewModel.createQuickTask(raw, emoji, locked, mode)
                 showQuickAddSheet = false
             }
         )
@@ -1286,11 +1349,14 @@ private fun QuickCaptureBottomSheet(
     knownPlaces: List<SmartPlace>,
     knownNfcTags: List<NfcTagAnchor>,
     onDismiss: () -> Unit,
-    onSubmit: (rawText: String, emoji: String, isUserLocked: Boolean) -> Unit
+    onOpenFullEditor: (title: String, emoji: String, isUserLocked: Boolean, mode: TaskSchedulingMode) -> Unit,
+    onSubmit: (rawText: String, emoji: String, isUserLocked: Boolean, mode: TaskSchedulingMode) -> Unit
 ) {
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
     var text by remember { mutableStateOf("") }
     var selectedEmoji by remember { mutableStateOf(Task.DEFAULT_EMOJI) }
     var isEmojiLocked by remember { mutableStateOf(false) }
+    var selectedMode by remember { mutableStateOf(TaskSchedulingMode.INBOX) }
 
     val activeLocaleTag = LocalConfiguration.current.locales[0]?.toLanguageTag()
     val preview = remember(text, knownPlaces, knownNfcTags) {
@@ -1307,22 +1373,58 @@ private fun QuickCaptureBottomSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    fun toggleContextToken(token: String) {
+        val trimmed = text.trim()
+        text = if (trimmed.contains(token, ignoreCase = true)) {
+            trimmed.replace(Regex("(?i)\\s*${Regex.escape(token)}"), "").trim()
+        } else if (trimmed.isEmpty()) {
+            "$token "
+        } else {
+            "$trimmed $token"
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BottomSheetShape,
+        containerColor = surfaces.card
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Offline Quick-Capture", style = MaterialTheme.typography.titleLarge)
-            Text(
-                text = "Type in any of 10 global languages for live emoji suggestions. Add @Place or @Call:Dad to make a Smart Reminder, or leave blank for a calm To-Do.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("New Task", style = MaterialTheme.typography.titleLarge)
+                TextButton(
+                    onClick = { onOpenFullEditor(preview.title.ifBlank { text }, selectedEmoji, isEmojiLocked, selectedMode) }
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("More Options", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+            // 1. Clean Title Field with leading Emoji badge
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                leadingIcon = { Text(selectedEmoji, fontSize = 20.sp) },
+                placeholder = { Text("Buy milk @Market  or  Call Dad @Car") },
+                shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                singleLine = false,
+                minLines = 1,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            // Live Multilingual Emoji Suggestion Strip (top 5 + full picker)
+            // 2. Live 5-Emoji Multilingual Suggestion Strip
             LiveEmojiSuggestionBar(
                 selectedEmoji = selectedEmoji,
                 isUserLocked = isEmojiLocked,
@@ -1337,80 +1439,83 @@ private fun QuickCaptureBottomSheet(
                 }
             )
 
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                leadingIcon = { Text(selectedEmoji, fontSize = 20.sp) },
-                placeholder = { Text("e.g., Buy milk @Market !high ~10m  or  去超市买牛奶") },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (text.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            // 3. 3 Mode Pills: Inbox / All-day / Planned
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = listOf(
+                    TaskSchedulingMode.INBOX,
+                    TaskSchedulingMode.ALL_DAY,
+                    TaskSchedulingMode.PLANNED
+                )
+                modes.forEachIndexed { idx, mode ->
+                    SegmentedButton(
+                        selected = selectedMode == mode,
+                        onClick = { selectedMode = mode },
+                        shape = SegmentedButtonDefaults.itemShape(idx, modes.size)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("$selectedEmoji ${preview.title}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (preview.triggerRule != null) KairotaskColors.ElectricIndigo.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface
-                            ) {
-                                Text(
-                                    text = if (preview.triggerRule != null) "Reminder" else "To-Do",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Priority: ${preview.priority.displayName} • ~${preview.estimatedMinutes}m • ${preview.energyLevel.displayName}" +
-                                (if (preview.isPrivate) " • PRIVATE" else "") +
-                                (if (preview.isWorkRelated) " • WORK" else ""),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        preview.triggerRule?.let { rule ->
-                            Text(
-                                text = "Bound Context: ${rule.describeHumanReadable()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        Text(mode.displayName, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
 
+            // 4. 1-Tap Context Chips (@Home, @Car, @Market, @Call)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = {
-                        text = "Ask Dad about car insurance @Call:Dad or @Parents !high ~10m #low *private"
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Fill Example")
-                }
-                Button(
-                    enabled = text.isNotBlank(),
-                    onClick = { onSubmit(text, selectedEmoji, isEmojiLocked) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (preview.triggerRule != null) "Save Reminder" else "Save To-Do")
+                val quickContexts = listOf(
+                    "@Home" to "🏠 @Home",
+                    "@Car" to "🚗 @Car",
+                    "@Market" to "🛒 @Market",
+                    "@Call:Dad" to "📞 @Call"
+                )
+                quickContexts.forEach { (token, label) ->
+                    val active = text.contains(token, ignoreCase = true)
+                    FilterChip(
+                        selected = active,
+                        onClick = { toggleContextToken(token) },
+                        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+
+            if (text.isNotBlank() && preview.triggerRule != null) {
+                Surface(
+                    shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                    color = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.tintedContainer(KairotaskColors.ElectricIndigo)
+                ) {
+                    Text(
+                        text = "⚡ ${preview.triggerRule!!.describeHumanReadable()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = KairotaskColors.ElectricIndigo,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            // Primary Thumb-Zone Save CTA
+            Button(
+                enabled = text.isNotBlank(),
+                onClick = { onSubmit(text, selectedEmoji, isEmojiLocked, selectedMode) },
+                shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = if (preview.triggerRule != null || selectedMode == TaskSchedulingMode.PLANNED) {
+                        "Save $selectedEmoji Reminder"
+                    } else {
+                        "Add $selectedEmoji to ${selectedMode.displayName}"
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

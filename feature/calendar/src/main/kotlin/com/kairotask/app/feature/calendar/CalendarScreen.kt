@@ -84,7 +84,10 @@ fun CalendarScreen(
         }
     }
 
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
+
     Scaffold(
+        containerColor = surfaces.canvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { scaffoldPadding ->
@@ -92,8 +95,13 @@ fun CalendarScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(scaffoldPadding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(
+            start = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+            end = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.ScreenHorizontalMargin,
+            top = 12.dp,
+            bottom = 104.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(com.kairotask.app.core.ui.theme.KairotaskDesignTokens.BentoGridGap)
     ) {
         // Header with Layout Switcher, Birthdays & Productivity Trophy shortcuts
         item {
@@ -107,7 +115,7 @@ fun CalendarScreen(
                     Text(
                         text = "${state.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))} • ${state.displayPrefs.layout.displayName}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = surfaces.mutedInk
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +186,7 @@ fun CalendarScreen(
                     item(key = "list_hdr_${group.key}") {
                         Text(
                             text = "${group.glyph} ${group.title} (${group.tasks.size})",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
                             color = group.accentColor
                         )
@@ -210,6 +218,15 @@ fun CalendarScreen(
 
         when (state.viewMode) {
             CalendarViewMode.MY_DAY -> {
+                // 0. Interactive 7-Day Horizontal Strip with per-day circular completion rings
+                item(key = "myday_7day_ring_strip") {
+                    Interactive7DayCompletionStrip(
+                        selectedDate = state.selectedDate,
+                        completionRatioByDate = state.completionRatioByDate,
+                        onSelectDate = viewModel::selectDate
+                    )
+                }
+
                 // Birthday banner if selected date has birthdays
                 if (dayBirthdays.isNotEmpty()) {
                     items(dayBirthdays, key = { "myday_bday_${it.id}" }) { bday ->
@@ -218,7 +235,7 @@ fun CalendarScreen(
                 }
 
                 // 1. Collapsible Top Tray: "Anytime Today"
-                item {
+                item(key = "myday_anytime_tray") {
                     AnytimeTodayTray(
                         tasks = state.anytimeTodayTasks,
                         completedTodayIds = state.completedTodayIds,
@@ -228,33 +245,31 @@ fun CalendarScreen(
                     )
                 }
 
-                // 2. Chronological Vertical Spine with Free-Time Gap Cards
-                item {
+                // 2. Structured-Style Visual Timeline Rail with 44.dp Emoji Nodes & Free-Time Gaps
+                item(key = "myday_timeline_hdr") {
                     Text(
                         text = if (state.selectedDate == LocalDate.now()) {
-                            "Timeline of My Day"
+                            "My Day Flow"
                         } else {
-                            "Timeline • ${state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}"
+                            "Flow • ${state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                 }
 
                 val slots = state.myDayTimelineSlots
                 if (slots.isEmpty()) {
-                    item { NowGlowingIndicatorRow(nowLabel = nowLabel) }
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    item(key = "empty_now_indicator") {
+                        StructuredNowIndicatorRow(nowLabel = nowLabel)
+                    }
+                    item(key = "empty_timeline_card") {
+                        com.kairotask.app.core.ui.components.BentoCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "Your chronological spine is clear. Plan a task with start time or attach a Smart Place trigger to see interleaved blocks and free-time gaps here.",
+                                text = "Your visual timeline is open. Plan a task with a start time or attach a Smart Place trigger to see continuous emoji nodes and free-time gaps here.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(14.dp)
+                                color = surfaces.mutedInk,
+                                modifier = Modifier.padding(16.dp)
                             )
                         }
                     }
@@ -265,30 +280,27 @@ fun CalendarScreen(
                     slots.forEachIndexed { idx, slot ->
                         if (idx == nowInsertIdx) {
                             item(key = "live_now_indicator") {
-                                NowGlowingIndicatorRow(nowLabel = nowLabel)
+                                StructuredNowIndicatorRow(nowLabel = nowLabel)
                             }
                         }
                         item(key = "slot_${idx}_${slot.sortMinuteOfDay}_${slot::class.simpleName}") {
                             when (slot) {
                                 is TimelineSlotItem.ExactTimeBlock -> {
-                                    TimelineSpineRow(
-                                        timeLabel = slot.timeLabel,
-                                        nodeColor = com.kairotask.app.core.ui.components.parseTaskColorHex(slot.task.colorHex),
-                                        isPast = slot.sortMinuteOfDay < nowMinuteOfDay
-                                    ) {
-                                        TimelineTaskCard(
-                                            task = slot.task,
-                                            isCheckedOff = slot.task.status == TaskStatus.COMPLETED || slot.task.id in state.completedTodayIds,
-                                            onToggleComplete = { viewModel.toggleTaskCompletedInline(slot.task) }
-                                        )
-                                    }
+                                    StructuredPlannedTaskRow(
+                                        task = slot.task,
+                                        startMinute = slot.sortMinuteOfDay,
+                                        isCheckedOff = slot.task.status == TaskStatus.COMPLETED || slot.task.id in state.completedTodayIds,
+                                        isPast = slot.sortMinuteOfDay < nowMinuteOfDay,
+                                        onToggleComplete = { viewModel.toggleTaskCompletedInline(slot.task) },
+                                        modifier = Modifier.animateItem()
+                                    )
                                 }
 
                                 is TimelineSlotItem.FreeGapBlock -> {
-                                    TimelineSpineRow(
-                                        timeLabel = slot.gap.startTimeLabel,
+                                    StructuredRailAttachmentRow(
+                                        nodeGlyph = null,
                                         nodeColor = KairotaskColors.EmeraldMint,
-                                        isPast = false
+                                        modifier = Modifier.animateItem()
                                     ) {
                                         FreeTimeGapTimelineCard(
                                             gap = slot.gap,
@@ -301,10 +313,10 @@ fun CalendarScreen(
                                 }
 
                                 is TimelineSlotItem.ContextGroupBlock -> {
-                                    TimelineSpineRow(
-                                        timeLabel = slot.timeLabel,
+                                    StructuredRailAttachmentRow(
+                                        nodeGlyph = slot.contextGlyph,
                                         nodeColor = KairotaskColors.KairosAmber,
-                                        isPast = slot.sortMinuteOfDay < nowMinuteOfDay
+                                        modifier = Modifier.animateItem()
                                     ) {
                                         ContextGroupTimelineCard(
                                             block = slot,
@@ -318,7 +330,7 @@ fun CalendarScreen(
                     }
                     if (nowInsertIdx == slots.size) {
                         item(key = "live_now_indicator_end") {
-                            NowGlowingIndicatorRow(nowLabel = nowLabel)
+                            StructuredNowIndicatorRow(nowLabel = nowLabel)
                         }
                     }
                 }

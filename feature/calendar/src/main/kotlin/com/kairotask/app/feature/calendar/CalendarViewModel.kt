@@ -67,6 +67,7 @@ data class CalendarUiState(
     val projectedTasksByDate: Map<LocalDate, List<Task>> = emptyMap(),
     val birthdaysByDate: Map<LocalDate, List<Birthday>> = emptyMap(),
     val dayDotsByDate: Map<LocalDate, CalendarDayDots> = emptyMap(),
+    val completionRatioByDate: Map<LocalDate, Float> = emptyMap(),
     val contextOnlyTasks: List<Task> = emptyList(),
     val completions: List<TaskCompletionRecord> = emptyList(),
     val snackbarMessage: String? = null
@@ -157,10 +158,24 @@ class CalendarViewModel @Inject constructor(
             )
         }
 
-        val completedForDateIds = bundle.completions
-            .filter { Instant.ofEpochMilli(it.completedAtEpochMs).atZone(zone).toLocalDate() == date }
-            .map { it.taskId }
-            .toSet()
+        val completionsByDate = bundle.completions.groupBy {
+            Instant.ofEpochMilli(it.completedAtEpochMs).atZone(zone).toLocalDate()
+        }
+        val completedForDateIds = completionsByDate[date].orEmpty().map { it.taskId }.toSet()
+
+        // Compute completion progress ring ratio for each visible date (for the interactive 7-day strip)
+        val ratioMap = mutableMapOf<LocalDate, Float>()
+        val stripStart = date.minusDays(7)
+        val stripEnd = date.plusDays(7)
+        var cursor = stripStart
+        while (!cursor.isAfter(stripEnd)) {
+            val doneIds = completionsByDate[cursor].orEmpty().map { it.taskId }.toSet()
+            val scheduledForDay = projected[cursor].orEmpty()
+            val totalForDay = (scheduledForDay.map { it.id }.toSet() + doneIds).size
+            val doneCount = doneIds.size + scheduledForDay.count { it.status == TaskStatus.COMPLETED && it.id !in doneIds }
+            ratioMap[cursor] = if (totalForDay > 0) (doneCount.toFloat() / totalForDay.toFloat()).coerceIn(0f, 1f) else 0f
+            cursor = cursor.plusDays(1)
+        }
 
         val activePlaceIds = bundle.places.filter { it.isCurrentlyInside }.map { it.id }.toSet()
         val isInCar = bundle.cars.any { it.isConnected }
@@ -186,6 +201,7 @@ class CalendarViewModel @Inject constructor(
             projectedTasksByDate = projected,
             birthdaysByDate = birthdaysByDate,
             dayDotsByDate = dotsMap,
+            completionRatioByDate = ratioMap,
             contextOnlyTasks = contextOnly,
             completions = bundle.completions,
             snackbarMessage = snackbar

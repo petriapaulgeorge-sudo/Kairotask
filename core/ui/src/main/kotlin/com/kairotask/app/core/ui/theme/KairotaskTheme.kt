@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -14,113 +15,175 @@ import androidx.compose.ui.unit.sp
 import com.kairotask.app.core.model.AppThemeMode
 
 object KairotaskColors {
-    val DeepSapphire = Color(0xFF3730A3)
-    val ElectricIndigo = Color(0xFF4F46E5)
-    val SoftIndigo = Color(0xFF818CF8)
+    val DeepSapphire = KairotaskDesignTokens.DeepSapphire
+    val ElectricIndigo = KairotaskDesignTokens.SapphireIndigo
+    val SoftIndigo = KairotaskDesignTokens.SoftIndigo
     val IndigoTint = Color(0xFFEEF2FF)
-    val KairosAmber = Color(0xFFF59E0B)
+    val KairosAmber = KairotaskDesignTokens.KairosAmber
     val KairosAmberSoft = Color(0xFFFEF3C7)
-    val EmeraldMint = Color(0xFF10B981)
+    val EmeraldMint = KairotaskDesignTokens.EmeraldCompletion
     val EmeraldSoft = Color(0xFFD1FAE5)
-    val VaultObsidian = Color(0xFF0B1120)
-    val ObsidianSurface = Color(0xFF111A2E)
-    val ObsidianElevated = Color(0xFF1A2540)
-    val AmoledPureBlack = Color(0xFF000000)
-    val AmoledContainer = Color(0xFF0D0D0D)
-    val AmoledContainerHigh = Color(0xFF161616)
-    val SlateBorderDark = Color(0xFF283552)
-    val SlateTextMuted = Color(0xFF94A3B8)
-    val DangerRed = Color(0xFFEF4444)
-    val LightCanvas = Color(0xFFF8FAFC)
-    val LightSurface = Color(0xFFFFFFFF)
-    val LightBorder = Color(0xFFE2E8F0)
+    val VaultObsidian = KairotaskDesignTokens.ObsidianCanvas
+    val ObsidianSurface = KairotaskDesignTokens.ObsidianCard
+    val ObsidianElevated = KairotaskDesignTokens.ObsidianElevatedRow
+    val AmoledPureBlack = KairotaskDesignTokens.AmoledCanvas
+    val AmoledContainer = KairotaskDesignTokens.AmoledCard
+    val AmoledContainerHigh = KairotaskDesignTokens.AmoledElevatedRow
+    val SlateBorderDark = KairotaskDesignTokens.ObsidianBorder
+    val SlateTextMuted = KairotaskDesignTokens.ObsidianMutedInk
+    val DangerRed = KairotaskDesignTokens.CoralAlert
+    val LightCanvas = KairotaskDesignTokens.LightCanvas
+    val LightSurface = KairotaskDesignTokens.LightCard
+    val LightBorder = KairotaskDesignTokens.LightBorder
 }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = KairotaskColors.ElectricIndigo,
+    primary = KairotaskDesignTokens.SapphireIndigo,
     onPrimary = Color.White,
-    primaryContainer = KairotaskColors.DeepSapphire,
+    primaryContainer = KairotaskDesignTokens.DeepSapphire,
     onPrimaryContainer = Color(0xFFE0E7FF),
-    secondary = KairotaskColors.KairosAmber,
-    onSecondary = Color(0xFF1E1B0B),
+    secondary = KairotaskDesignTokens.KairosAmber,
+    onSecondary = Color(0xFF0B1120),
     secondaryContainer = Color(0xFF452E05),
     onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = KairotaskColors.EmeraldMint,
+    tertiary = KairotaskDesignTokens.EmeraldCompletion,
     onTertiary = Color(0xFF042F20),
     tertiaryContainer = Color(0xFF064E3B),
     onTertiaryContainer = KairotaskColors.EmeraldSoft,
-    background = KairotaskColors.VaultObsidian,
-    onBackground = Color(0xFFF1F5F9),
-    surface = KairotaskColors.ObsidianSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceContainer = KairotaskColors.ObsidianSurface,
-    surfaceContainerLow = KairotaskColors.VaultObsidian,
-    surfaceContainerHigh = KairotaskColors.ObsidianElevated,
-    surfaceVariant = KairotaskColors.ObsidianElevated,
-    onSurfaceVariant = KairotaskColors.SlateTextMuted,
-    outline = KairotaskColors.SlateBorderDark,
-    error = KairotaskColors.DangerRed,
+    background = KairotaskDesignTokens.ObsidianCanvas,
+    onBackground = KairotaskDesignTokens.ObsidianInk,
+    surface = KairotaskDesignTokens.ObsidianCard,
+    onSurface = KairotaskDesignTokens.ObsidianInk,
+    surfaceContainerLowest = KairotaskDesignTokens.ObsidianCanvas,
+    surfaceContainerLow = KairotaskDesignTokens.ObsidianCanvas,
+    surfaceContainer = KairotaskDesignTokens.ObsidianCard,
+    surfaceContainerHigh = KairotaskDesignTokens.ObsidianElevatedRow,
+    surfaceVariant = KairotaskDesignTokens.ObsidianElevatedRow,
+    onSurfaceVariant = KairotaskDesignTokens.ObsidianMutedInk,
+    outline = KairotaskDesignTokens.ObsidianBorder,
+    outlineVariant = KairotaskDesignTokens.ObsidianBorder,
+    error = KairotaskDesignTokens.CoralAlert,
     onError = Color.White
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = KairotaskColors.DeepSapphire,
+    primary = KairotaskDesignTokens.SapphireIndigo,
     onPrimary = Color.White,
     primaryContainer = KairotaskColors.IndigoTint,
-    onPrimaryContainer = KairotaskColors.DeepSapphire,
-    secondary = KairotaskColors.KairosAmber,
-    onSecondary = Color(0xFF231802),
+    onPrimaryContainer = KairotaskDesignTokens.DeepSapphire,
+    secondary = KairotaskDesignTokens.KairosAmber,
+    onSecondary = Color(0xFF1F1602),
     secondaryContainer = KairotaskColors.KairosAmberSoft,
     onSecondaryContainer = Color(0xFF78350F),
-    tertiary = KairotaskColors.EmeraldMint,
+    tertiary = KairotaskDesignTokens.EmeraldCompletion,
     onTertiary = Color.White,
     tertiaryContainer = KairotaskColors.EmeraldSoft,
     onTertiaryContainer = Color(0xFF065F46),
-    background = KairotaskColors.LightCanvas,
-    onBackground = Color(0xFF0F172A),
-    surface = KairotaskColors.LightSurface,
-    onSurface = Color(0xFF0F172A),
-    surfaceContainer = Color(0xFFF1F5F9),
-    surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainerHigh = Color(0xFFE2E8F0),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = KairotaskColors.LightBorder,
-    error = KairotaskColors.DangerRed,
+    background = KairotaskDesignTokens.LightCanvas,
+    onBackground = KairotaskDesignTokens.LightInk,
+    surface = KairotaskDesignTokens.LightCard,
+    onSurface = KairotaskDesignTokens.LightInk,
+    surfaceContainerLowest = KairotaskDesignTokens.LightCard,
+    surfaceContainerLow = KairotaskDesignTokens.LightCanvas,
+    surfaceContainer = KairotaskDesignTokens.LightCard,
+    surfaceContainerHigh = KairotaskDesignTokens.LightElevatedRow,
+    surfaceVariant = KairotaskDesignTokens.LightElevatedRow,
+    onSurfaceVariant = KairotaskDesignTokens.LightMutedInk,
+    outline = KairotaskDesignTokens.LightBorder,
+    outlineVariant = KairotaskDesignTokens.LightBorder,
+    error = KairotaskDesignTokens.CoralAlert,
     onError = Color.White
 )
 
 private val KairotaskTypography = Typography(
-    headlineLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+    displaySmall = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.8).sp
+    ),
+    headlineLarge = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    headlineMedium = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.4).sp
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.15).sp
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    bodyLarge = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    ),
+    bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp
+    ),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
+    )
 )
 
 private val KairotaskShapes = Shapes(
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    medium = KairotaskDesignTokens.TaskRowShape,
+    large = KairotaskDesignTokens.BentoCardShape,
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 fun ColorScheme.toAmoledPitchBlack(): ColorScheme = copy(
-    background = KairotaskColors.AmoledPureBlack,
-    surface = KairotaskColors.AmoledPureBlack,
-    surfaceDim = KairotaskColors.AmoledPureBlack,
-    surfaceBright = KairotaskColors.AmoledContainerHigh,
-    surfaceContainerLowest = KairotaskColors.AmoledPureBlack,
-    surfaceContainerLow = Color(0xFF080808),
-    surfaceContainer = KairotaskColors.AmoledContainer,
-    surfaceContainerHigh = KairotaskColors.AmoledContainerHigh,
-    surfaceContainerHighest = Color(0xFF1E1E1E),
-    surfaceVariant = Color(0xFF121212),
-    outline = Color(0xFF262626)
+    background = KairotaskDesignTokens.AmoledCanvas,
+    surface = KairotaskDesignTokens.AmoledCard,
+    surfaceDim = KairotaskDesignTokens.AmoledCanvas,
+    surfaceBright = KairotaskDesignTokens.AmoledElevatedRow,
+    surfaceContainerLowest = KairotaskDesignTokens.AmoledCanvas,
+    surfaceContainerLow = KairotaskDesignTokens.AmoledCanvas,
+    surfaceContainer = KairotaskDesignTokens.AmoledCard,
+    surfaceContainerHigh = KairotaskDesignTokens.AmoledElevatedRow,
+    surfaceContainerHighest = Color(0xFF1A1A1E),
+    surfaceVariant = KairotaskDesignTokens.AmoledElevatedRow,
+    outline = KairotaskDesignTokens.AmoledBorder,
+    outlineVariant = KairotaskDesignTokens.AmoledBorder
 )
 
 @Composable
@@ -148,16 +211,52 @@ fun KairotaskTheme(
         else -> LightColorScheme
     }
 
-    val finalScheme = if (useDark && amoledPitchBlack) {
+    val isAmoled = useDark && amoledPitchBlack
+    val finalScheme = if (isAmoled) {
         baseScheme.toAmoledPitchBlack()
     } else {
         baseScheme
     }
 
-    MaterialTheme(
-        colorScheme = finalScheme,
-        typography = KairotaskTypography,
-        shapes = KairotaskShapes,
-        content = content
-    )
+    val surfaceTokens = when {
+        isAmoled -> KairotaskSurfaceTokens(
+            canvas = KairotaskDesignTokens.AmoledCanvas,
+            card = KairotaskDesignTokens.AmoledCard,
+            cardBorder = KairotaskDesignTokens.AmoledBorder,
+            elevatedRow = KairotaskDesignTokens.AmoledElevatedRow,
+            ink = KairotaskDesignTokens.ObsidianInk,
+            mutedInk = KairotaskDesignTokens.ObsidianMutedInk,
+            isDark = true,
+            isAmoled = true
+        )
+        useDark -> KairotaskSurfaceTokens(
+            canvas = finalScheme.background,
+            card = KairotaskDesignTokens.ObsidianCard,
+            cardBorder = KairotaskDesignTokens.ObsidianBorder,
+            elevatedRow = KairotaskDesignTokens.ObsidianElevatedRow,
+            ink = finalScheme.onBackground,
+            mutedInk = finalScheme.onSurfaceVariant,
+            isDark = true,
+            isAmoled = false
+        )
+        else -> KairotaskSurfaceTokens(
+            canvas = finalScheme.background,
+            card = KairotaskDesignTokens.LightCard,
+            cardBorder = KairotaskDesignTokens.LightBorder,
+            elevatedRow = KairotaskDesignTokens.LightElevatedRow,
+            ink = finalScheme.onBackground,
+            mutedInk = finalScheme.onSurfaceVariant,
+            isDark = false,
+            isAmoled = false
+        )
+    }
+
+    CompositionLocalProvider(LocalKairotaskSurfaces provides surfaceTokens) {
+        MaterialTheme(
+            colorScheme = finalScheme,
+            typography = KairotaskTypography,
+            shapes = KairotaskShapes,
+            content = content
+        )
+    }
 }

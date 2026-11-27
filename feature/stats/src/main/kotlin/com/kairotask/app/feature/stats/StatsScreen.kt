@@ -317,7 +317,7 @@ fun StatsScreen(
                                         Text(item.contextLabel, style = MaterialTheme.typography.labelLarge)
                                         Text(
                                             "${item.percentage}% (${item.count})",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -347,9 +347,11 @@ private fun StreakMetricTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier
 ) {
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        shape = com.kairotask.app.core.ui.theme.KairotaskDesignTokens.TaskRowShape,
+        color = surfaces.card,
+        border = BorderStroke(com.kairotask.app.core.ui.theme.KairotaskDesignTokens.HairlineWidth, surfaces.cardBorder),
         modifier = modifier
     ) {
         Column(
@@ -358,11 +360,15 @@ private fun StreakMetricTile(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold
+            )
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = surfaces.mutedInk,
                 textAlign = TextAlign.Center
             )
         }
@@ -378,15 +384,16 @@ private fun InsightCard(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
-    ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = modifier) {
+    val surfaces = com.kairotask.app.core.ui.theme.LocalKairotaskSurfaces.current
+    com.kairotask.app.core.ui.components.BentoCard(modifier = modifier) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-            Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.labelMedium, color = surfaces.mutedInk)
+            Text(headline, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = surfaces.mutedInk)
         }
     }
 }
