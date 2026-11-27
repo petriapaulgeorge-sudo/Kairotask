@@ -202,7 +202,9 @@ sealed interface RuleNode {
 data class TriggerRule(
     val rootNode: RuleNode,
     val cooldownMinutes: Int = 360,
-    val respectQuietHours: Boolean = true
+    val respectQuietHours: Boolean = true,
+    val postTriggerAction: RuleActionType = RuleActionType.NOTIFY_ONLY,
+    val actionPayload: String? = null
 ) {
     val isCompound: Boolean
         get() = rootNode !is RuleNode.Leaf
@@ -248,7 +250,13 @@ data class TriggerRule(
                 is TriggerCondition.ExactTime -> "Scheduled Time"
             }
         }
-        return describeNode(rootNode)
+        val base = describeNode(rootNode)
+        return if (postTriggerAction == RuleActionType.NOTIFY_ONLY) {
+            base
+        } else {
+            val payloadSuffix = actionPayload?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            "$base → ${postTriggerAction.displayName}$payloadSuffix"
+        }
     }
 
     private fun formatMin(totalMin: Int): String = "%02d:%02d".format(totalMin / 60, totalMin % 60)
@@ -296,6 +304,34 @@ enum class AppThemeMode(val displayName: String) {
 }
 
 @Serializable
+enum class DisplayLayoutMode(val displayName: String) {
+    LIST("List"),
+    BOARD("Board"),
+    CALENDAR("Calendar")
+}
+
+@Serializable
+enum class TaskGroupingMode(val displayName: String) {
+    CONTEXT_PLACE("Context / Smart Place"),
+    STATUS("Status")
+}
+
+@Serializable
+enum class TaskSortMode(val displayName: String) {
+    SMART_CONTEXT_SCORE("Smart Context Score"),
+    PRIORITY("Priority"),
+    DEADLINE("Deadline"),
+    DURATION("Duration")
+}
+
+@Serializable
+data class TabDisplayPreferences(
+    val layout: DisplayLayoutMode = DisplayLayoutMode.LIST,
+    val grouping: TaskGroupingMode = TaskGroupingMode.CONTEXT_PLACE,
+    val sortBy: TaskSortMode = TaskSortMode.SMART_CONTEXT_SCORE
+)
+
+@Serializable
 data class GlobalAutomationSettings(
     val vacationFocusModeEnabled: Boolean = false,
     val vacationModeDatesIso: Set<String> = emptySet(),
@@ -304,6 +340,16 @@ data class GlobalAutomationSettings(
     val amoledPitchBlack: Boolean = false,
     val dynamicColorEnabled: Boolean = false,
     val maskPrivateTasksOnWidgets: Boolean = true,
+    val tab1DisplayPrefs: TabDisplayPreferences = TabDisplayPreferences(
+        layout = DisplayLayoutMode.LIST,
+        grouping = TaskGroupingMode.CONTEXT_PLACE,
+        sortBy = TaskSortMode.SMART_CONTEXT_SCORE
+    ),
+    val tab2DisplayPrefs: TabDisplayPreferences = TabDisplayPreferences(
+        layout = DisplayLayoutMode.CALENDAR,
+        grouping = TaskGroupingMode.CONTEXT_PLACE,
+        sortBy = TaskSortMode.SMART_CONTEXT_SCORE
+    ),
     val driveSyncEnabled: Boolean = false,
     val driveSyncAllowMobileData: Boolean = false,
     val driveSyncConnectedEmail: String? = null,

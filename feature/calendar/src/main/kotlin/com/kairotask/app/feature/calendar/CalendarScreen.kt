@@ -69,28 +69,52 @@ fun CalendarScreen(
     val nowLabel = "%02d:%02d".format(nowTime.hour, nowTime.minute)
 
     var anytimeExpanded by remember { mutableStateOf(true) }
+    var showDisplaySettings by remember { mutableStateOf(false) }
+    var activeGapForCreation by remember { mutableStateOf<com.kairotask.app.core.engine.FreeTimeGap?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(state.snackbarMessage) {
+        val msg = state.snackbarMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSnackbar()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { scaffoldPadding ->
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(scaffoldPadding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header with Birthdays & Productivity Trophy shortcuts
+        // Header with Layout Switcher, Birthdays & Productivity Trophy shortcuts
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Calendar & Timeline", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = state.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
+                        text = "${state.selectedDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))} • ${state.displayPrefs.layout.displayName}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showDisplaySettings = true }) {
+                        Icon(
+                            Icons.Rounded.ViewQuilt,
+                            contentDescription = "Display Layout & Grouping",
+                            tint = KairotaskColors.ElectricIndigo
+                        )
+                    }
                     IconButton(onClick = onOpenBirthdays) {
                         Icon(
                             Icons.Rounded.Cake,
@@ -105,7 +129,9 @@ fun CalendarScreen(
                             tint = KairotaskColors.KairosAmber
                         )
                     }
-                    if (state.viewMode == CalendarViewMode.MONTH || state.viewMode == CalendarViewMode.WEEK) {
+                    if (state.displayPrefs.layout == com.kairotask.app.core.model.DisplayLayoutMode.CALENDAR &&
+                        (state.viewMode == CalendarViewMode.MONTH || state.viewMode == CalendarViewMode.WEEK)
+                    ) {
                         IconButton(onClick = { viewModel.shiftMonth(-1) }) {
                             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous Month")
                         }
@@ -117,6 +143,53 @@ fun CalendarScreen(
             }
         }
 
+        // Layout Mode Override: Kanban Board or Grouped List directly inside Tab 2
+        if (state.displayPrefs.layout == com.kairotask.app.core.model.DisplayLayoutMode.BOARD) {
+            item {
+                val columns = remember(state.allTasks, state.places, state.displayPrefs) {
+                    com.kairotask.app.core.ui.components.buildKanbanColumns(
+                        tasks = state.allTasks,
+                        places = state.places,
+                        grouping = state.displayPrefs.grouping,
+                        sortBy = state.displayPrefs.sortBy
+                    )
+                }
+                com.kairotask.app.core.ui.components.KanbanBoardView(
+                    columns = columns,
+                    onTaskClick = { viewModel.toggleTaskCompletedInline(it) },
+                    onToggleComplete = viewModel::toggleTaskCompletedInline,
+                    onMoveTaskToColumn = { task, targetKey ->
+                        viewModel.moveTaskToKanbanColumn(task, targetKey, state.displayPrefs.grouping)
+                    }
+                )
+            }
+        } else if (state.displayPrefs.layout == com.kairotask.app.core.model.DisplayLayoutMode.LIST) {
+            val grouped = com.kairotask.app.core.ui.components.buildKanbanColumns(
+                tasks = state.allTasks,
+                places = state.places,
+                grouping = state.displayPrefs.grouping,
+                sortBy = state.displayPrefs.sortBy
+            )
+            grouped.forEach { group ->
+                if (group.tasks.isNotEmpty()) {
+                    item(key = "list_hdr_${group.key}") {
+                        Text(
+                            text = "${group.glyph} ${group.title} (${group.tasks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = group.accentColor
+                        )
+                    }
+                    items(group.tasks, key = { "list_${group.key}_${it.id}" }) { task ->
+                        TimelineTaskCard(
+                            task = task,
+                            isCheckedOff = task.status == TaskStatus.COMPLETED,
+                            onToggleComplete = { viewModel.toggleTaskCompletedInline(task) }
+                        )
+                    }
+                }
+            }
+        } else {
         // 4-Way Sub-View Switcher: My Day (default) / Month / Week / Agenda
         item {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -152,7 +225,7 @@ fun CalendarScreen(
                     )
                 }
 
-                // 2. Chronological Vertical Spine
+                // 2. Chronological Vertical Spine with Free-Time Gap Cards
                 item {
                     Text(
                         text = if (state.selectedDate == LocalDate.now()) {
@@ -175,7 +248,7 @@ fun CalendarScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Your chronological spine is clear. Attach a time or Smart Place trigger to see interleaved blocks here.",
+                                text = "Your chronological spine is clear. Plan a task with start time or attach a Smart Place trigger to see interleaved blocks and free-time gaps here.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
@@ -192,18 +265,34 @@ fun CalendarScreen(
                                 NowGlowingIndicatorRow(nowLabel = nowLabel)
                             }
                         }
-                        item(key = "slot_${idx}_${slot.sortMinuteOfDay}") {
+                        item(key = "slot_${idx}_${slot.sortMinuteOfDay}_${slot::class.simpleName}") {
                             when (slot) {
                                 is TimelineSlotItem.ExactTimeBlock -> {
                                     TimelineSpineRow(
                                         timeLabel = slot.timeLabel,
-                                        nodeColor = KairotaskColors.ElectricIndigo,
+                                        nodeColor = com.kairotask.app.core.ui.components.parseTaskColorHex(slot.task.colorHex),
                                         isPast = slot.sortMinuteOfDay < nowMinuteOfDay
                                     ) {
                                         TimelineTaskCard(
                                             task = slot.task,
                                             isCheckedOff = slot.task.status == TaskStatus.COMPLETED || slot.task.id in state.completedTodayIds,
                                             onToggleComplete = { viewModel.toggleTaskCompletedInline(slot.task) }
+                                        )
+                                    }
+                                }
+
+                                is TimelineSlotItem.FreeGapBlock -> {
+                                    TimelineSpineRow(
+                                        timeLabel = slot.gap.startTimeLabel,
+                                        nodeColor = KairotaskColors.EmeraldMint,
+                                        isPast = false
+                                    ) {
+                                        FreeTimeGapTimelineCard(
+                                            gap = slot.gap,
+                                            onCreateInGap = { activeGapForCreation = it },
+                                            onSlotInboxTask = { task, g ->
+                                                viewModel.slotInboxTaskIntoGap(task, state.selectedDate, g.startMinute)
+                                            }
                                         )
                                     }
                                 }
@@ -366,6 +455,39 @@ fun CalendarScreen(
                 CompletionHistoryRow(rec)
             }
         }
+        } // end Calendar layout branch
+    }
+    } // end Scaffold
+
+    if (showDisplaySettings) {
+        com.kairotask.app.core.ui.components.DisplaySettingsBottomSheet(
+            title = "Calendar & Board Display",
+            prefs = state.displayPrefs,
+            onUpdatePrefs = viewModel::updateDisplayPrefs,
+            onDismiss = { showDisplaySettings = false }
+        )
+    }
+
+    val gapForCreation = activeGapForCreation
+    if (gapForCreation != null) {
+        GapTaskCreatorSheet(
+            date = state.selectedDate,
+            gap = gapForCreation,
+            onDismiss = { activeGapForCreation = null },
+            onSave = { title, emoji, isEmojiLocked, startMin, durationMin, mode, colorHex ->
+                viewModel.createTaskFromGap(
+                    title = title,
+                    emoji = emoji,
+                    isEmojiLocked = isEmojiLocked,
+                    date = state.selectedDate,
+                    startMinute = startMin,
+                    durationMinutes = durationMin,
+                    schedulingMode = mode,
+                    colorHex = colorHex
+                )
+                activeGapForCreation = null
+            }
+        )
     }
 }
 
@@ -615,6 +737,7 @@ private fun TimelineTaskCard(
     isCheckedOff: Boolean,
     onToggleComplete: () -> Unit
 ) {
+    val accent = com.kairotask.app.core.ui.components.parseTaskColorHex(task.colorHex)
     ElevatedCard(
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
@@ -622,29 +745,59 @@ private fun TimelineTaskCard(
             .clickable(onClick = onToggleComplete)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
-            Icon(
-                if (isCheckedOff) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = "Toggle done",
-                tint = if (isCheckedOff) KairotaskColors.EmeraldMint else MaterialTheme.colorScheme.primary
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(accent)
             )
-            Text(if (task.isPrivate) "🔒" else task.emoji, fontSize = 18.sp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (task.isPrivate) "Private Scheduled Reminder" else task.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        textDecoration = if (isCheckedOff) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                    color = if (isCheckedOff) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    if (isCheckedOff) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = "Toggle done",
+                    tint = if (isCheckedOff) KairotaskColors.EmeraldMint else accent
                 )
-                Text(
-                    text = "⏰ Scheduled Reminder • ~${task.estimatedMinutes}m",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(if (task.isPrivate) "🔒" else task.emoji, fontSize = 18.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (task.isPrivate) "Private Scheduled Reminder" else task.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            textDecoration = if (isCheckedOff) TextDecoration.LineThrough else TextDecoration.None
+                        ),
+                        color = if (isCheckedOff) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = accent.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = task.schedulingMode.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                        Text(
+                            text = "~${task.estimatedMinutes}m" + if (task.actualMinutesSpent > 0) " • ⏱ ${task.actualMinutesSpent}m" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
     }

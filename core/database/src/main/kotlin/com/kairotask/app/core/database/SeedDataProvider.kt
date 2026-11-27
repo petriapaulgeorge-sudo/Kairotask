@@ -134,6 +134,10 @@ object SeedDataProvider {
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.MEDIUM,
                 estimatedMinutes = 25,
+                schedulingMode = TaskSchedulingMode.PLANNED,
+                scheduledStartMinute = 14 * 60, // 14:00 (creates clean free-time gap after 09:00 block)
+                colorHex = "#10B981", // Emerald
+                actualMinutesSpent = 20,
                 dueAtEpochMs = nowMs + 4 * hour,
                 checklist = listOf(
                     ChecklistItem(text = "Oat milk & espresso beans", isCompleted = true, sortOrder = 0, resetOnRecurrence = true),
@@ -175,6 +179,9 @@ object SeedDataProvider {
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 10,
+                schedulingMode = TaskSchedulingMode.ALL_DAY,
+                colorHex = "#F59E0B", // Amber
+                actualMinutesSpent = 12,
                 isPrivate = true,
                 dueAtEpochMs = nowMs + 2 * hour,
                 checklist = listOf(
@@ -216,6 +223,8 @@ object SeedDataProvider {
                 priority = TaskPriority.URGENT,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 5,
+                schedulingMode = TaskSchedulingMode.INBOX,
+                colorHex = "#EF4444", // Coral
                 triggerRule = TriggerRule(
                     rootNode = RuleNode.Leaf(
                         TriggerCondition.CarExit(
@@ -224,7 +233,8 @@ object SeedDataProvider {
                             waitForWalking = true
                         )
                     ),
-                    cooldownMinutes = 60
+                    cooldownMinutes = 60,
+                    postTriggerAction = RuleActionType.AUTO_MOVE_TO_TODAY
                 )
             ),
             Task(
@@ -235,6 +245,9 @@ object SeedDataProvider {
                 priority = TaskPriority.MEDIUM,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 5,
+                schedulingMode = TaskSchedulingMode.PLANNED,
+                scheduledStartMinute = 18 * 60 + 30, // 18:30
+                colorHex = "#8B5CF6", // Violet
                 dueAtEpochMs = nowMs + 6 * hour,
                 triggerRule = TriggerRule(
                     rootNode = RuleNode.AllOf(
@@ -261,6 +274,8 @@ object SeedDataProvider {
                 priority = TaskPriority.LOW,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 10,
+                schedulingMode = TaskSchedulingMode.INBOX,
+                colorHex = "#14B8A6", // Teal
                 triggerRule = TriggerRule(
                     rootNode = RuleNode.AllOf(
                         listOf(
@@ -290,6 +305,8 @@ object SeedDataProvider {
                 priority = TaskPriority.MEDIUM,
                 energyLevel = EnergyLevel.MEDIUM,
                 estimatedMinutes = 15,
+                schedulingMode = TaskSchedulingMode.INBOX,
+                colorHex = "#14B8A6",
                 dueAtEpochMs = nowMs + 3 * day,
                 recurrence = RecurrenceSpec(
                     mode = RecurrenceMode.RELATIVE_TO_COMPLETION,
@@ -301,10 +318,14 @@ object SeedDataProvider {
                 id = "task_work_rfc",
                 title = "Finalize Q4 zero-trust architecture RFC",
                 emoji = "💼",
-                notes = "Paused automatically whenever Vacation / Focus Mode is toggled ON. Office address: 500 Market St.",
+                notes = "Auto-rolls to next workday 09:00 if still incomplete Friday 18:00. Office address: 500 Market St.",
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.DEEP_FOCUS,
                 estimatedMinutes = 45,
+                schedulingMode = TaskSchedulingMode.PLANNED,
+                scheduledStartMinute = 9 * 60, // 09:00
+                colorHex = "#4F46E5", // Sapphire
+                actualMinutesSpent = 35,
                 isWorkRelated = true,
                 dueAtEpochMs = nowMs - 2 * hour,
                 triggerRule = TriggerRule(
@@ -312,10 +333,11 @@ object SeedDataProvider {
                         TriggerCondition.LocationArrive(
                             placeId = PLACE_WORK_ID,
                             placeNameHint = "Office HQ",
-                            minDwellSeconds = 120
+                            minDwellSeconds = 180
                         )
                     ),
-                    cooldownMinutes = 360
+                    cooldownMinutes = 480,
+                    postTriggerAction = RuleActionType.AUTO_RESCHEDULE_NEXT_WORKDAY
                 )
             ),
             Task(

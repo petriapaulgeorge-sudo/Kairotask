@@ -27,6 +27,40 @@ enum class TaskStatus {
 }
 
 @Serializable
+enum class TaskSchedulingMode(val displayName: String) {
+    INBOX("Inbox"),
+    ALL_DAY("All-day"),
+    PLANNED("Planned")
+}
+
+@Serializable
+enum class RuleActionType(val displayName: String) {
+    NOTIFY_ONLY("Notify Only"),
+    AUTO_RESCHEDULE_NEXT_WORKDAY("Auto-Reschedule Next Workday"),
+    AUTO_MOVE_TO_TODAY("Auto-Move to Today"),
+    UPDATE_PRIORITY_HIGH("Set Priority High"),
+    APPEND_TAG("Append Tag")
+}
+
+data class TaskColorSwatch(
+    val name: String,
+    val hex: String
+)
+
+object TaskColorPalette {
+    val SWATCHES: List<TaskColorSwatch> = listOf(
+        TaskColorSwatch("Sapphire", "#4F46E5"),
+        TaskColorSwatch("Emerald", "#10B981"),
+        TaskColorSwatch("Amber", "#F59E0B"),
+        TaskColorSwatch("Coral", "#EF4444"),
+        TaskColorSwatch("Violet", "#8B5CF6"),
+        TaskColorSwatch("Teal", "#14B8A6"),
+        TaskColorSwatch("Rose", "#F43F5E"),
+        TaskColorSwatch("Slate", "#64748B")
+    )
+}
+
+@Serializable
 enum class AttachmentType {
     PHOTO,
     DOCUMENT,
@@ -81,6 +115,10 @@ data class Task(
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val energyLevel: EnergyLevel = EnergyLevel.MEDIUM,
     val estimatedMinutes: Int = 15,
+    val schedulingMode: TaskSchedulingMode = TaskSchedulingMode.INBOX,
+    val scheduledStartMinute: Int? = null,
+    val colorHex: String = DEFAULT_COLOR_HEX,
+    val actualMinutesSpent: Int = 0,
     val status: TaskStatus = TaskStatus.ACTIVE,
     val isPrivate: Boolean = false,
     val isWorkRelated: Boolean = false,
@@ -114,7 +152,7 @@ data class Task(
      * from calm To-Do Inbox items (zero notification pressure).
      */
     val isReminder: Boolean
-        get() = triggerRule != null || dueAtEpochMs != null
+        get() = triggerRule != null || dueAtEpochMs != null || schedulingMode == TaskSchedulingMode.PLANNED
 
     val isTodo: Boolean
         get() = !isReminder
@@ -129,13 +167,45 @@ data class Task(
                 conds.any { it is TriggerCondition.MessagingKeyword } -> "💬"
                 conds.any { it is TriggerCondition.NfcTap } -> "🏷️"
                 conds.any { it is TriggerCondition.SolarEvent } -> "🌅"
-                conds.any { it is TriggerCondition.ExactTime || it is TriggerCondition.TimeWindow } || dueAtEpochMs != null -> "⏰"
+                conds.any { it is TriggerCondition.ExactTime || it is TriggerCondition.TimeWindow } || dueAtEpochMs != null || schedulingMode == TaskSchedulingMode.PLANNED -> "⏰"
                 else -> null
             }
         }
 
+    /**
+     * Creates a fresh uncompleted clone of this task preserving subtasks (reset to unchecked),
+     * color swatch, emoji, scheduling metadata, and trigger rules, appending " (Copy)" to title.
+     */
+    fun duplicateForReuse(nowEpochMs: Long = System.currentTimeMillis()): Task {
+        val newTaskId = UUID.randomUUID().toString()
+        val clonedChecklist = checklist.mapIndexed { idx, item ->
+            item.copy(
+                id = UUID.randomUUID().toString(),
+                isCompleted = false,
+                sortOrder = idx
+            )
+        }
+        return copy(
+            id = newTaskId,
+            title = if (title.endsWith(" (Copy)")) title else "$title (Copy)",
+            status = TaskStatus.ACTIVE,
+            actualMinutesSpent = 0,
+            snoozedUntilEpochMs = null,
+            snoozeTargetPlaceId = null,
+            snoozeUntilCar = false,
+            checklist = clonedChecklist,
+            attachments = emptyList(),
+            ignoredCount = 0,
+            lastTriggeredAtEpochMs = null,
+            lastCompletedAtEpochMs = null,
+            createdAtEpochMs = nowEpochMs,
+            updatedAtEpochMs = nowEpochMs
+        )
+    }
+
     companion object {
         const val DEFAULT_EMOJI = "📌"
+        const val DEFAULT_COLOR_HEX = "#4F46E5"
         const val DECAY_DISMISSAL_THRESHOLD = 3
     }
 }

@@ -70,6 +70,7 @@ fun DashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var showDisplaySettings by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
     var promotingTodoTask by remember { mutableStateOf<Task?>(null) }
     var pendingStepUpTask by remember { mutableStateOf<Task?>(null) }
@@ -152,7 +153,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Context Header Card with Trophy / Streaks shortcut
+            // Context Header Card with Display Layout, Voice, Birthdays & Trophy shortcuts
             item {
                 ContextHeroCard(
                     currentPlaceLabel = state.currentPlaceLabel,
@@ -160,12 +161,68 @@ fun DashboardScreen(
                     activeCount = state.prioritizedTasks.size,
                     completedToday = state.completedTodayCount,
                     vacationModeEnabled = state.settings.vacationFocusModeEnabled,
+                    layoutLabel = state.displayPrefs.layout.displayName,
                     onToggleVacationMode = viewModel::toggleVacationFocusMode,
+                    onOpenDisplaySettings = { showDisplaySettings = true },
                     onOpenStats = onOpenStats,
                     onOpenBirthdays = onOpenBirthdays,
                     onLaunchVoiceCapture = onLaunchVoiceCapture,
                     onOpenNewTask = { editingTask = Task(title = "") }
                 )
+            }
+
+            // Live Ticking Built-In Focus Timer Pill (whenever a session is active)
+            val focusSession = state.activeFocusSession
+            if (focusSession != null) {
+                item(key = "active_focus_timer_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = KairotaskColors.ElectricIndigo.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = KairotaskColors.ElectricIndigo)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${focusSession.taskEmoji} ${focusSession.taskTitle}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Elapsed ${focusSession.elapsedFormatted} • Remaining ${focusSession.remainingFormatted}" +
+                                        if (focusSession.isPaused) " (Paused)" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (focusSession.isPaused) viewModel.resumeFocusTimer() else viewModel.pauseFocusTimer()
+                                }
+                            ) {
+                                Icon(
+                                    if (focusSession.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                    contentDescription = "Pause or Resume Focus Timer"
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = viewModel::stopFocusTimer,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Finish")
+                            }
+                        }
+                    }
+                }
             }
 
             // Subtle Founder's 48h Pro Banner for non-Pro users
@@ -242,66 +299,171 @@ fun DashboardScreen(
                 }
             }
 
-            if (state.prioritizedTasks.isEmpty()) {
-                item {
-                    ElevatedCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.CheckCircleOutline,
-                                contentDescription = null,
-                                tint = KairotaskColors.EmeraldMint,
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Text("All clear for this filter", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Tap + to capture a calm To-Do or add @Home / !high to create a Smart Reminder.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            // 3-Way Layout Switcher: Board (Kanban) / Calendar Preview / List
+            when (state.displayPrefs.layout) {
+                DisplayLayoutMode.BOARD -> {
+                    item(key = "dashboard_kanban_board") {
+                        val scoreMap = remember(state.prioritizedTasks) {
+                            state.prioritizedTasks.associate { it.task.id to it.score }
+                        }
+                        val sourceTasks = if (state.displayPrefs.grouping == TaskGroupingMode.STATUS) {
+                            state.allTasks
+                        } else {
+                            state.prioritizedTasks.map { it.task }
+                        }
+                        val columns = remember(sourceTasks, state.places, state.displayPrefs, scoreMap) {
+                            com.kairotask.app.core.ui.components.buildKanbanColumns(
+                                tasks = sourceTasks,
+                                places = state.places,
+                                grouping = state.displayPrefs.grouping,
+                                sortBy = state.displayPrefs.sortBy,
+                                scoreLookup = scoreMap
                             )
                         }
+                        com.kairotask.app.core.ui.components.KanbanBoardView(
+                            columns = columns,
+                            onTaskClick = ::openTaskWithPrivacyGuard,
+                            onToggleComplete = { t ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.completeTask(t)
+                            },
+                            onMoveTaskToColumn = { task, targetKey ->
+                                viewModel.moveTaskToKanbanColumn(task, targetKey, state.displayPrefs.grouping)
+                            }
+                        )
+                    }
+                }
+
+                DisplayLayoutMode.CALENDAR -> {
+                    val plannedToday = state.prioritizedTasks
+                        .filter { it.task.schedulingMode == TaskSchedulingMode.PLANNED || it.task.dueAtEpochMs != null }
+                        .sortedBy { it.task.scheduledStartMinute ?: Int.MAX_VALUE }
+                    item(key = "dashboard_calendar_preview_hdr") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = KairotaskColors.ElectricIndigo)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Scheduled Agenda View", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "${plannedToday.size} timed / scheduled tasks • Switch to Calendar tab for full Month & Free-Time Gaps",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(plannedToday, key = { "cal_prev_${it.task.id}" }) { item ->
+                        PrioritizedTaskCard(
+                            prioritized = item,
+                            onComplete = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.completeTask(item.task)
+                            },
+                            onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
+                            onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
+                            onMakeReminderClick = { promotingTodoTask = item.task },
+                            onActionLinkClick = { link ->
+                                when (link.type) {
+                                    ActionLinkType.DIAL_CONTACT -> {
+                                        val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
+                                    }
+                                    ActionLinkType.NAVIGATE_TO_PLACE -> {
+                                        val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                    }
+                                    ActionLinkType.NONE -> Unit
+                                }
+                            },
+                            onSnooze1h = { viewModel.snoozeTaskOneHour(item.task) },
+                            onDecayReschedule = { viewModel.rescheduleDecayedTask(item.task) },
+                            onDecayChangeContext = { openTaskWithPrivacyGuard(item.task) },
+                            onDecayArchive = { viewModel.archiveTask(item.task) }
+                        )
+                    }
+                }
+
+                DisplayLayoutMode.LIST -> {
+                    if (state.prioritizedTasks.isEmpty()) {
+                        item {
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircleOutline,
+                                        contentDescription = null,
+                                        tint = KairotaskColors.EmeraldMint,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Text("All clear for this filter", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Tap + to capture a calm To-Do or add @Home / !high to create a Smart Reminder.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    items(state.prioritizedTasks, key = { it.task.id }) { item ->
+                        PrioritizedTaskCard(
+                            prioritized = item,
+                            onComplete = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.completeTask(item.task)
+                            },
+                            onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
+                            onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
+                            onMakeReminderClick = { promotingTodoTask = item.task },
+                            onActionLinkClick = { link ->
+                                when (link.type) {
+                                    ActionLinkType.DIAL_CONTACT -> {
+                                        val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
+                                    }
+                                    ActionLinkType.NAVIGATE_TO_PLACE -> {
+                                        val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                    }
+                                    ActionLinkType.NONE -> Unit
+                                }
+                            },
+                            onSnooze1h = { viewModel.snoozeTaskOneHour(item.task) },
+                            onDecayReschedule = { viewModel.rescheduleDecayedTask(item.task) },
+                            onDecayChangeContext = { openTaskWithPrivacyGuard(item.task) },
+                            onDecayArchive = { viewModel.archiveTask(item.task) }
+                        )
                     }
                 }
             }
-
-            items(state.prioritizedTasks, key = { it.task.id }) { item ->
-                PrioritizedTaskCard(
-                    prioritized = item,
-                    onComplete = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.completeTask(item.task)
-                    },
-                    onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
-                    onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
-                    onMakeReminderClick = { promotingTodoTask = item.task },
-                    onActionLinkClick = { link ->
-                        when (link.type) {
-                            ActionLinkType.DIAL_CONTACT -> {
-                                val uri = Uri.parse("tel:${Uri.encode(link.targetValue)}")
-                                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, uri)) }
-                            }
-                            ActionLinkType.NAVIGATE_TO_PLACE -> {
-                                val uri = Uri.parse("geo:${link.targetValue}?q=${link.targetValue}(${Uri.encode(link.label)})")
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            }
-                            ActionLinkType.NONE -> Unit
-                        }
-                    },
-                    onSnooze1h = { viewModel.snoozeTaskOneHour(item.task) },
-                    onDecayReschedule = { viewModel.rescheduleDecayedTask(item.task) },
-                    onDecayChangeContext = { openTaskWithPrivacyGuard(item.task) },
-                    onDecayArchive = { viewModel.archiveTask(item.task) }
-                )
-            }
         }
+    }
+
+    if (showDisplaySettings) {
+        com.kairotask.app.core.ui.components.DisplaySettingsBottomSheet(
+            title = "Here & Now Display",
+            prefs = state.displayPrefs,
+            onUpdatePrefs = viewModel::updateDisplayPrefs,
+            onDismiss = { showDisplaySettings = false }
+        )
     }
 
     // 1-Tap "Make Reminder / Add Trigger" Quick Dialog for To-Do items
@@ -335,7 +497,7 @@ fun DashboardScreen(
         )
     }
 
-    // Rich Task Editor Sheet
+    // Rich Task Editor & Detail Sheet (3-mode switcher, Color Picker, Copy Task, Focus Timer)
     editingTask?.let { taskToEdit ->
         TaskEditorBottomSheet(
             initialTask = taskToEdit,
@@ -347,6 +509,7 @@ fun DashboardScreen(
             canAddVaultAttachment = viewModel.canAddVaultAttachment(),
             vaultEncryptionManager = viewModel.vaultEncryptionManager,
             appLockLifecycleObserver = viewModel.appLockLifecycleObserver,
+            activeFocusSession = state.activeFocusSession,
             onRequestEnablePinFirst = { onPinReady ->
                 pendingPrivateEnableCallback = onPinReady
                 setupPinError = null
@@ -368,6 +531,14 @@ fun DashboardScreen(
                     }
                 }
             },
+            onDuplicate = { toCopy ->
+                viewModel.duplicateTask(toCopy)
+                editingTask = null
+            },
+            onStartFocusTimer = { viewModel.startFocusTimer(it) },
+            onPauseFocusTimer = viewModel::pauseFocusTimer,
+            onResumeFocusTimer = viewModel::resumeFocusTimer,
+            onStopFocusTimer = viewModel::stopFocusTimer,
             onSave = { updated ->
                 viewModel.saveTask(updated)
                 editingTask = null
@@ -592,7 +763,9 @@ private fun ContextHeroCard(
     activeCount: Int,
     completedToday: Int,
     vacationModeEnabled: Boolean,
+    layoutLabel: String = "List",
     onToggleVacationMode: () -> Unit,
+    onOpenDisplaySettings: () -> Unit = {},
     onOpenStats: () -> Unit,
     onOpenBirthdays: () -> Unit,
     onLaunchVoiceCapture: () -> Unit,
@@ -629,11 +802,20 @@ private fun ContextHeroCard(
                         Text(
                             text = currentPlaceLabel,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                    IconButton(onClick = onOpenDisplaySettings) {
+                        Icon(
+                            Icons.Rounded.ViewQuilt,
+                            contentDescription = "Display Layout ($layoutLabel)",
+                            tint = KairotaskColors.ElectricIndigo
+                        )
+                    }
                     IconButton(onClick = onLaunchVoiceCapture) {
                         Icon(
                             Icons.Rounded.Mic,
@@ -662,8 +844,10 @@ private fun ContextHeroCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -671,11 +855,19 @@ private fun ContextHeroCard(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
                 ) {
                     Text(
-                        text = "$activeCount Active • $completedToday Done Today",
+                        text = "$activeCount Active • $completedToday Done",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
+
+                AssistChip(
+                    onClick = onOpenDisplaySettings,
+                    leadingIcon = {
+                        Icon(Icons.Rounded.ViewQuilt, contentDescription = null, modifier = Modifier.size(15.dp))
+                    },
+                    label = { Text(layoutLabel) }
+                )
 
                 FilterChip(
                     selected = vacationModeEnabled,
@@ -688,7 +880,7 @@ private fun ContextHeroCard(
                         )
                     },
                     label = {
-                        Text(if (vacationModeEnabled) "Focus / Vacation ON" else "Vacation Mode")
+                        Text(if (vacationModeEnabled) "Vacation ON" else "Vacation")
                     }
                 )
             }
@@ -710,10 +902,11 @@ private fun PrioritizedTaskCard(
     onDecayArchive: () -> Unit
 ) {
     val task = prioritized.task
+    val taskAccentColor = com.kairotask.app.core.ui.components.parseTaskColorHex(task.colorHex)
     val priorityColor = when (task.priority) {
         TaskPriority.URGENT -> KairotaskColors.DangerRed
         TaskPriority.HIGH -> KairotaskColors.KairosAmber
-        TaskPriority.MEDIUM -> KairotaskColors.ElectricIndigo
+        TaskPriority.MEDIUM -> taskAccentColor
         TaskPriority.LOW -> KairotaskColors.EmeraldMint
     }
 
@@ -723,8 +916,21 @@ private fun PrioritizedTaskCard(
             .clickable(onClick = onOpenDetail),
         shape = RoundedCornerShape(18.dp)
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Surface(
+                color = taskAccentColor,
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+            ) {}
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -748,10 +954,10 @@ private fun PrioritizedTaskCard(
                     }
                 }
 
-                // Prominent leading Emoji badge (or Lock for private vault tasks)
+                // Prominent leading Emoji badge tinted with task colorHex (or Lock for private vault tasks)
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                    color = taskAccentColor.copy(alpha = 0.16f),
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -981,6 +1187,7 @@ private fun PrioritizedTaskCard(
                     }
                 }
             }
+        }
         }
     }
 }

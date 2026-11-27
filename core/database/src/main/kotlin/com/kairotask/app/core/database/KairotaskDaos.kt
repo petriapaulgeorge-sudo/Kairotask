@@ -179,3 +179,21 @@ interface BirthdayDao {
     @Query("DELETE FROM birthdays")
     suspend fun deleteAll()
 }
+
+@Dao
+interface TriggerGroupDao {
+    @Query("SELECT * FROM trigger_groups WHERE taskId = :taskId")
+    suspend fun getForTask(taskId: String): List<TriggerGroupEntity>
+
+    @Query("SELECT * FROM trigger_groups")
+    suspend fun getAll(): List<TriggerGroupEntity>
+
+    @Upsert
+    suspend fun upsert(entity: TriggerGroupEntity)
+
+    @Query("DELETE FROM trigger_groups WHERE taskId = :taskId")
+    suspend fun deleteForTask(taskId: String)
+
+    @Query("DELETE FROM trigger_groups")
+    suspend fun deleteAll()
+}

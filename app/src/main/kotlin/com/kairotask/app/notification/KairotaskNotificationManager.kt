@@ -231,6 +231,48 @@ class KairotaskNotificationManager @Inject constructor(
         NotificationManagerCompat.from(context).cancel(birthdayNotificationId(birthdayId))
     }
 
+    fun showFocusTimerNotification(
+        taskTitle: String,
+        emoji: String,
+        elapsedFormatted: String,
+        remainingFormatted: String,
+        isPaused: Boolean
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        ensureChannelsCreated()
+        val openAppIntent = PendingIntent.getActivity(
+            context,
+            FOCUS_TIMER_NOTIF_ID,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val statusLabel = if (isPaused) "Paused" else "Focusing"
+        val builder = NotificationCompat.Builder(context, CHANNEL_MONITOR)
+            .setSmallIcon(UiR.drawable.ic_launcher_monochrome)
+            .setContentTitle("$emoji $statusLabel • $elapsedFormatted")
+            .setContentText("$taskTitle • Remaining $remainingFormatted")
+            .setContentIntent(openAppIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(FOCUS_TIMER_NOTIF_ID, builder.build())
+        }
+    }
+
+    fun cancelFocusTimerNotification() {
+        NotificationManagerCompat.from(context).cancel(FOCUS_TIMER_NOTIF_ID)
+    }
+
     private fun birthdayNotificationId(birthdayId: String): Int =
         ("bday_$birthdayId").hashCode()
 
@@ -250,5 +292,6 @@ class KairotaskNotificationManager @Inject constructor(
     companion object {
         const val CHANNEL_TRIGGERS = "kairotask_context_triggers"
         const val CHANNEL_MONITOR = "kairotask_context_monitor"
+        private const val FOCUS_TIMER_NOTIF_ID = 90_441
     }
 }

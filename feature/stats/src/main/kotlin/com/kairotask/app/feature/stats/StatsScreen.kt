@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -243,7 +244,7 @@ fun StatsScreen(
 
                     val bestWeek = analytics.mostProductiveWeek
                     InsightCard(
-                        icon = Icons.Rounded.TrendingUp,
+                        icon = Icons.AutoMirrored.Rounded.TrendingUp,
                         iconTint = KairotaskColors.EmeraldMint,
                         title = "Best Week Record",
                         headline = if (bestWeek != null) "${bestWeek.completionCount} tasks" else "—",
@@ -251,6 +252,29 @@ fun StatsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            // 3b. Built-In Focus Timer Accumulated Time Card
+            item {
+                val hours = analytics.totalFocusMinutes / 60
+                val mins = analytics.totalFocusMinutes % 60
+                val focusHeadline = when {
+                    hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+                    hours > 0 -> "${hours}h"
+                    else -> "${mins}m"
+                }
+                InsightCard(
+                    icon = Icons.Rounded.Timer,
+                    iconTint = KairotaskColors.ElectricIndigo,
+                    title = "Total Focused Time",
+                    headline = focusHeadline,
+                    subtitle = if (analytics.focusedTaskCount > 0) {
+                        "Logged across ${analytics.focusedTaskCount} task(s) via built-in Focus Timer"
+                    } else {
+                        "Start the Focus Timer from any task detail sheet to track deep work"
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // 4. Most Productive Context / Place Breakdown

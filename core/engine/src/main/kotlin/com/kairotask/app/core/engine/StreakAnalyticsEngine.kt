@@ -49,6 +49,8 @@ data class ProductivityAnalytics(
     val freezeDaysUsedInCurrentStreak: Int,
     val totalCompleted: Int,
     val completedThisWeek: Int,
+    val totalFocusMinutes: Int = 0,
+    val focusedTaskCount: Int = 0,
     val weekSeries: List<ChartBarPoint>,
     val monthSeries: List<ChartBarPoint>,
     val yearSeries: List<ChartBarPoint>,
@@ -187,12 +189,17 @@ object StreakAnalyticsEngine {
         // 6. Insight: Most Productive Context / Place Breakdown
         val contextBreakdown = computeContextBreakdown(completions)
 
+        val totalFocusMinutes = tasks.sumOf { it.actualMinutesSpent.coerceAtLeast(0) }
+        val focusedTaskCount = tasks.count { it.actualMinutesSpent > 0 }
+
         return ProductivityAnalytics(
             currentStreakDays = currentStreak,
             bestStreakDays = bestStreak,
             freezeDaysUsedInCurrentStreak = freezeDaysInCurrent,
             totalCompleted = completions.size,
             completedThisWeek = completedThisWeek,
+            totalFocusMinutes = totalFocusMinutes,
+            focusedTaskCount = focusedTaskCount,
             weekSeries = weekSeries,
             monthSeries = monthSeries,
             yearSeries = yearSeries,

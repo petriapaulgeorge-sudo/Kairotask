@@ -99,6 +99,8 @@ dependencies {
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.play.services.location)
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.sqlcipher.android)
     implementation(libs.maplibre.android.sdk)
     implementation(libs.kotlinx.serialization.json)

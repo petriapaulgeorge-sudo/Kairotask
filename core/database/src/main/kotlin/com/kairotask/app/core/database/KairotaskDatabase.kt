@@ -24,6 +24,7 @@ import javax.inject.Singleton
 @Database(
     entities = [
         TaskEntity::class,
+        TriggerGroupEntity::class,
         SmartPlaceEntity::class,
         CarBluetoothProfileEntity::class,
         NfcTagAnchorEntity::class,
@@ -33,12 +34,13 @@ import javax.inject.Singleton
         AppConfigEntity::class,
         BirthdayEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(KairotaskTypeConverters::class)
 abstract class KairotaskDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
+    abstract fun triggerGroupDao(): TriggerGroupDao
     abstract fun smartPlaceDao(): SmartPlaceDao
     abstract fun carProfileDao(): CarProfileDao
     abstract fun nfcTagDao(): NfcTagDao
@@ -79,6 +81,31 @@ abstract class KairotaskDatabase : RoomDatabase() {
                         `preferredTriggerContext` TEXT NOT NULL DEFAULT 'CAR_OR_MORNING',
                         `notes` TEXT NOT NULL DEFAULT '',
                         `lastWishedYear` INTEGER,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Clean non-destructive SQLCipher migration adding scheduling mode (`INBOX`/`ALL_DAY`/`PLANNED`),
+         * timeline start minute, color coding, focus-timer minutes, and `trigger_groups` automated rule actions.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN schedulingMode TEXT NOT NULL DEFAULT 'INBOX'")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN scheduledStartMinute INTEGER")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN colorHex TEXT NOT NULL DEFAULT '#4F46E5'")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN actualMinutesSpent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trigger_groups` (
+                        `id` TEXT NOT NULL,
+                        `taskId` TEXT NOT NULL,
+                        `ruleJson` TEXT NOT NULL,
+                        `postTriggerAction` TEXT NOT NULL DEFAULT 'NOTIFY_ONLY',
+                        `actionPayload` TEXT,
                         PRIMARY KEY(`id`)
                     )
                     """.trimIndent()
@@ -162,7 +189,11 @@ class DatabaseSessionManager @Inject constructor(
         val factory = SupportOpenHelperFactory(passphrase)
         return Room.databaseBuilder(context, KairotaskDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(KairotaskDatabase.MIGRATION_1_2, KairotaskDatabase.MIGRATION_2_3)
+            .addMigrations(
+                KairotaskDatabase.MIGRATION_1_2,
+                KairotaskDatabase.MIGRATION_2_3,
+                KairotaskDatabase.MIGRATION_3_4
+            )
             .build()
     }
 

@@ -1,0 +1,5 @@
+<resources>
+    <string name="wear_app_name">Kairotask</string>
+    <string name="wear_tile_label">Kairotask Voice</string>
+    <string name="wear_tile_description">Tap to capture a hands-free task and send it to your phone over Bluetooth</string>
+</resources>

@@ -69,15 +69,61 @@ class KairotaskRepository @Inject constructor(
         db.appConfigDao().observe().map { it?.settings ?: GlobalAutomationSettings() }
     }
 
+    private val triggerRuleJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     suspend fun getAllTasks(): List<Task> = db().taskDao().getAll().map { it.toDomain() }
     suspend fun getTaskById(id: String): Task? = db().taskDao().getById(id)?.toDomain()
     suspend fun upsertTask(task: Task) {
         db().taskDao().upsert(task.toEntity())
+        val rule = task.triggerRule
+        if (rule != null) {
+            db().triggerGroupDao().upsert(
+                TriggerGroupEntity(
+                    id = "tg_${task.id}",
+                    taskId = task.id,
+                    ruleJson = triggerRuleJson.encodeToString(TriggerRule.serializer(), rule),
+                    postTriggerAction = rule.postTriggerAction,
+                    actionPayload = rule.actionPayload
+                )
+            )
+        } else {
+            db().triggerGroupDao().deleteForTask(task.id)
+        }
         notifyMutation()
     }
     suspend fun deleteTask(id: String) {
         db().taskDao().deleteById(id)
+        db().triggerGroupDao().deleteForTask(id)
         notifyMutation()
+    }
+
+    suspend fun duplicateTask(taskId: String): Task? {
+        val original = getTaskById(taskId) ?: return null
+        val cloned = original.duplicateForReuse(System.currentTimeMillis())
+        upsertTask(cloned)
+        return cloned
+    }
+
+    suspend fun addFocusMinutes(taskId: String, minutesDelta: Int) {
+        if (minutesDelta <= 0) return
+        val existing = getTaskById(taskId) ?: return
+        upsertTask(
+            existing.copy(
+                actualMinutesSpent = existing.actualMinutesSpent + minutesDelta,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun updateTab1DisplayPrefs(prefs: TabDisplayPreferences) {
+        updateSettings { it.copy(tab1DisplayPrefs = prefs) }
+    }
+
+    suspend fun updateTab2DisplayPrefs(prefs: TabDisplayPreferences) {
+        updateSettings { it.copy(tab2DisplayPrefs = prefs) }
     }
 
     suspend fun getAllPlaces(): List<SmartPlace> = db().smartPlaceDao().getAll().map { it.toDomain() }

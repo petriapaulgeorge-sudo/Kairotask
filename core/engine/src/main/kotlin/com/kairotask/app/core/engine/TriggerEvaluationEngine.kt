@@ -14,7 +14,9 @@ data class TriggerEvaluationResult(
     val shouldFire: Boolean,
     val reason: String,
     val matchedConditions: List<String>,
-    val auditEntry: TriggerAuditEntry
+    val auditEntry: TriggerAuditEntry,
+    val mutatedTask: Task? = null,
+    val appliedActionSummary: String? = null
 )
 
 /**
@@ -30,6 +32,7 @@ data class TriggerEvaluationResult(
  * - Local Messaging Keyword triggers (SMS/WhatsApp/Telegram/Signal)
  * - NFC Tap triggers
  * - Time Window, Days of Week, Sunrise/Sunset solar events, Visit-Modulo, Not-Completed-Within
+ * - Automated post-trigger Rule Actions (`AUTO_RESCHEDULE_NEXT_WORKDAY`, `AUTO_MOVE_TO_TODAY`, etc.)
  * - Cooldown periods, Quiet Hours, Vacation/Focus Mode, and dynamic context snooze
  */
 class TriggerEvaluationEngine(
@@ -39,28 +42,34 @@ class TriggerEvaluationEngine(
     fun evaluate(
         task: Task,
         snapshot: ContextSnapshot,
-        isDryRun: Boolean = false
+        isDryRun: Boolean = false,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
     ): TriggerEvaluationResult {
         fun buildResult(
             fired: Boolean,
             reason: String,
-            matched: List<String> = emptyList()
+            matched: List<String> = emptyList(),
+            mutatedTask: Task? = null,
+            actionSummary: String? = null
         ): TriggerEvaluationResult {
+            val fullReason = if (actionSummary != null) "$reason • Action: $actionSummary" else reason
             val entry = TriggerAuditEntry(
                 taskId = task.id,
                 taskTitle = task.title,
                 timestampEpochMs = snapshot.nowEpochMs,
                 outcome = if (fired) AuditOutcome.FIRED else AuditOutcome.SUPPRESSED,
-                reason = reason,
+                reason = fullReason,
                 matchedConditions = matched,
                 isDryRun = isDryRun
             )
             return TriggerEvaluationResult(
                 taskId = task.id,
                 shouldFire = fired,
-                reason = reason,
+                reason = fullReason,
                 matchedConditions = matched,
-                auditEntry = entry
+                auditEntry = entry,
+                mutatedTask = mutatedTask,
+                appliedActionSummary = actionSummary
             )
         }
 
@@ -97,7 +106,7 @@ class TriggerEvaluationEngine(
         }
 
         val rule = task.triggerRule
-            ?: return evaluateFallbackDueTime(task, snapshot, ::buildResult)
+            ?: return evaluateFallbackDueTime(task, snapshot) { f, r, m -> buildResult(f, r, m) }
 
         // 3. Quiet Hours gate
         if (rule.respectQuietHours && snapshot.globalSettings.quietHours.isWithinQuietHours(snapshot.minuteOfDay)) {
@@ -127,10 +136,18 @@ class TriggerEvaluationEngine(
         val matched = evaluateNode(rule.rootNode, task, snapshot, matchedLabels, failureReasons)
 
         return if (matched) {
+            val actionOutcome = RuleActionExecutor.applyAction(
+                task = task,
+                rule = rule,
+                nowEpochMs = snapshot.nowEpochMs,
+                zoneId = zoneId
+            )
             buildResult(
                 fired = true,
                 reason = "Fired: ${matchedLabels.joinToString(" + ").ifBlank { "All rule conditions satisfied" }}",
-                matched = matchedLabels.toList()
+                matched = matchedLabels.toList(),
+                mutatedTask = actionOutcome?.mutatedTask,
+                actionSummary = actionOutcome?.summary
             )
         } else {
             buildResult(

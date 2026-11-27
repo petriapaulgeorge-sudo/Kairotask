@@ -20,6 +20,14 @@ class KairotaskTypeConverters {
     @TypeConverter fun fromStatus(v: TaskStatus): String = v.name
     @TypeConverter fun toStatus(v: String): TaskStatus = TaskStatus.valueOf(v)
 
+    @TypeConverter fun fromSchedulingMode(v: TaskSchedulingMode): String = v.name
+    @TypeConverter fun toSchedulingMode(v: String): TaskSchedulingMode =
+        runCatching { TaskSchedulingMode.valueOf(v) }.getOrDefault(TaskSchedulingMode.INBOX)
+
+    @TypeConverter fun fromRuleActionType(v: RuleActionType): String = v.name
+    @TypeConverter fun toRuleActionType(v: String): RuleActionType =
+        runCatching { RuleActionType.valueOf(v) }.getOrDefault(RuleActionType.NOTIFY_ONLY)
+
     @TypeConverter fun fromPlaceCategory(v: PlaceCategory): String = v.name
     @TypeConverter fun toPlaceCategory(v: String): PlaceCategory = PlaceCategory.valueOf(v)
 

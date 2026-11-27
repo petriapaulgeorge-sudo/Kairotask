@@ -244,7 +244,13 @@ class ContextRuntimeCoordinator @Inject constructor(
             if (res.shouldFire) {
                 fired += task
                 repository.recordAuditEntry(res.auditEntry)
-                repository.upsertTask(
+                val mutated = res.mutatedTask
+                val toPersist = if (mutated != null) {
+                    mutated.copy(
+                        lastTriggeredAtEpochMs = nowMs,
+                        updatedAtEpochMs = nowMs
+                    )
+                } else {
                     task.copy(
                         status = TaskStatus.ACTIVE,
                         snoozedUntilEpochMs = null,
@@ -253,8 +259,9 @@ class ContextRuntimeCoordinator @Inject constructor(
                         lastTriggeredAtEpochMs = nowMs,
                         updatedAtEpochMs = nowMs
                     )
-                )
-                notificationManager.showTriggeredTaskNotification(task, res.reason)
+                }
+                repository.upsertTask(toPersist)
+                notificationManager.showTriggeredTaskNotification(toPersist, res.reason)
             } else if (res.reason.contains("drive-by", ignoreCase = true) ||
                 res.reason.contains("Cooldown", ignoreCase = true) ||
                 res.reason.contains("Quiet Hours", ignoreCase = true)

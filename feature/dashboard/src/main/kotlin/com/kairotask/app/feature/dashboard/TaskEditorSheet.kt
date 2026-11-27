@@ -45,12 +45,18 @@ fun TaskEditorBottomSheet(
     canAddVaultAttachment: Boolean,
     vaultEncryptionManager: VaultEncryptionManager,
     appLockLifecycleObserver: AppLockLifecycleObserver,
+    activeFocusSession: com.kairotask.app.core.database.FocusTimerSession? = null,
     onRequestEnablePinFirst: (onPinCreated: () -> Unit) -> Unit,
     onOpenProPaywall: () -> Unit,
     onEncryptUriAttachment: suspend (String, Uri, String, String, AttachmentType, Long?) -> VaultAttachment?,
     onIngestCameraAttachment: suspend (String, File, String, Long?) -> VaultAttachment?,
     onCreateNoteAttachment: suspend (String, String, String, AttachmentType, Long?) -> VaultAttachment,
     onViewAttachment: (VaultAttachment) -> Unit,
+    onDuplicate: (Task) -> Unit = {},
+    onStartFocusTimer: (Task) -> Unit = {},
+    onPauseFocusTimer: () -> Unit = {},
+    onResumeFocusTimer: () -> Unit = {},
+    onStopFocusTimer: () -> Unit = {},
     onSave: (Task) -> Unit,
     onDelete: (Task) -> Unit,
     onDismiss: () -> Unit
@@ -61,6 +67,17 @@ fun TaskEditorBottomSheet(
     var title by remember { mutableStateOf(initialTask.title) }
     var selectedEmoji by remember { mutableStateOf(initialTask.emoji) }
     var isEmojiUserLocked by remember { mutableStateOf(initialTask.isEmojiUserLocked) }
+    var schedulingMode by remember { mutableStateOf(initialTask.schedulingMode) }
+    var scheduledStartMinute by remember { mutableIntStateOf(initialTask.scheduledStartMinute ?: (9 * 60)) }
+    var selectedDateOffsetDays by remember {
+        mutableIntStateOf(
+            initialTask.dueAtEpochMs?.let { due ->
+                val d = java.time.Instant.ofEpochMilli(due).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), d).toInt().coerceIn(0, 14)
+            } ?: 0
+        )
+    }
+    var colorHex by remember { mutableStateOf(initialTask.colorHex) }
     var notes by remember { mutableStateOf(initialTask.notes) }
     var notesExpanded by remember { mutableStateOf(initialTask.notes.isNotBlank()) }
     var priority by remember { mutableStateOf(initialTask.priority) }
@@ -73,6 +90,8 @@ fun TaskEditorBottomSheet(
     var autoResetChecklist by remember { mutableStateOf(initialTask.autoResetChecklistOnRecur) }
     var attachments by remember { mutableStateOf(initialTask.attachments) }
     var triggerRule by remember { mutableStateOf(initialTask.triggerRule) }
+    var postTriggerAction by remember { mutableStateOf(initialTask.triggerRule?.postTriggerAction ?: RuleActionType.NOTIFY_ONLY) }
+    var actionPayload by remember { mutableStateOf(initialTask.triggerRule?.actionPayload.orEmpty()) }
     var recurrenceMode by remember { mutableStateOf(initialTask.recurrence?.mode ?: RecurrenceMode.NONE) }
     var recurrenceInterval by remember { mutableIntStateOf(initialTask.recurrence?.intervalValue ?: 7) }
     var actionContactOrCoord by remember { mutableStateOf(initialTask.actionLink?.targetValue ?: "") }
@@ -149,7 +168,11 @@ fun TaskEditorBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(selectedEmoji, fontSize = 24.sp)
                     Column {
                         Text(
@@ -157,10 +180,10 @@ fun TaskEditorBottomSheet(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = if (triggerRule != null || initialTask.dueAtEpochMs != null) {
-                                "Smart Reminder (Trigger active)"
+                            text = "${schedulingMode.displayName} • " + if (triggerRule != null || schedulingMode == TaskSchedulingMode.PLANNED) {
+                                "Smart Reminder"
                             } else {
-                                "Calm To-Do (No notification pressure)"
+                                "Calm To-Do"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -168,11 +191,190 @@ fun TaskEditorBottomSheet(
                     }
                 }
                 if (initialTask.title.isNotBlank()) {
-                    IconButton(onClick = { onDelete(initialTask) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = KairotaskColors.DangerRed)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onDuplicate(initialTask) }) {
+                            Icon(
+                                Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy / Duplicate Task",
+                                tint = KairotaskColors.ElectricIndigo
+                            )
+                        }
+                        IconButton(onClick = { onDelete(initialTask) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = KairotaskColors.DangerRed)
+                        }
                     }
                 }
             }
+
+            // 3-Mode Top Pill Switcher: Planned / All-day / Inbox
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = listOf(
+                    TaskSchedulingMode.PLANNED,
+                    TaskSchedulingMode.ALL_DAY,
+                    TaskSchedulingMode.INBOX
+                )
+                modes.forEachIndexed { idx, m ->
+                    SegmentedButton(
+                        selected = schedulingMode == m,
+                        onClick = { schedulingMode = m },
+                        shape = SegmentedButtonDefaults.itemShape(idx, modes.size)
+                    ) {
+                        Text(m.displayName)
+                    }
+                }
+            }
+
+            // Mode-specific Scheduling Controls
+            if (schedulingMode == TaskSchedulingMode.PLANNED || schedulingMode == TaskSchedulingMode.ALL_DAY) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = com.kairotask.app.core.ui.components.parseTaskColorHex(colorHex).copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            listOf(0 to "Today", 1 to "Tomorrow", 2 to "+2 Days", 7 to "Next Week").forEach { (offset, label) ->
+                                FilterChip(
+                                    selected = selectedDateOffsetDays == offset,
+                                    onClick = { selectedDateOffsetDays = offset },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        if (schedulingMode == TaskSchedulingMode.PLANNED) {
+                            val endMin = (scheduledStartMinute + estimatedMinutes).coerceAtMost(23 * 60 + 55)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "⏰ %02d:%02d → %02d:%02d (%dm)".format(
+                                        scheduledStartMinute / 60,
+                                        scheduledStartMinute % 60,
+                                        endMin / 60,
+                                        endMin % 60,
+                                        estimatedMinutes
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(
+                                        onClick = { scheduledStartMinute = (scheduledStartMinute - 15).coerceAtLeast(0) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) { Text("-15m") }
+                                    OutlinedButton(
+                                        onClick = { scheduledStartMinute = (scheduledStartMinute + 15).coerceAtMost(23 * 60 + 45) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) { Text("+15m") }
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                listOf(15, 25, 30, 45, 60, 90).forEach { dur ->
+                                    FilterChip(
+                                        selected = estimatedMinutes == dur,
+                                        onClick = { estimatedMinutes = dur },
+                                        label = { Text("${dur}m") }
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Date-only All-day task — calm scheduling without clock pressure.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Built-In Focus Timer Card (for existing tasks)
+            if (initialTask.title.isNotBlank()) {
+                val isTimerRunningForThis = activeFocusSession?.taskId == initialTask.id
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isTimerRunningForThis) {
+                                    "⏱ Focusing • ${activeFocusSession!!.elapsedFormatted}"
+                                } else {
+                                    "Built-In Focus Timer"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isTimerRunningForThis) {
+                                    "Target remaining: ${activeFocusSession!!.remainingFormatted} • Total logged: ${initialTask.actualMinutesSpent}m"
+                                } else {
+                                    "Logged focused time: ${initialTask.actualMinutesSpent} min"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (isTimerRunningForThis) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        if (activeFocusSession!!.isPaused) onResumeFocusTimer() else onPauseFocusTimer()
+                                    }
+                                ) {
+                                    Icon(
+                                        if (activeFocusSession!!.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                        contentDescription = "Pause/Resume"
+                                    )
+                                }
+                                Button(
+                                    onClick = onStopFocusTimer,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Stop & Log")
+                                }
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = { onStartFocusTimer(initialTask) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Start Focus")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8-Swatch Curated Task Color Picker
+            com.kairotask.app.core.ui.components.TaskColorSwatchPicker(
+                selectedHex = colorHex,
+                onSelectHex = { colorHex = it }
+            )
 
             // Live Multilingual Emoji Suggestions + Full Picker
             LiveEmojiSuggestionBar(
@@ -554,6 +756,47 @@ fun TaskEditorBottomSheet(
                 )
             }
 
+            // Automated Post-Trigger Rule Action (when a trigger rule is attached)
+            if (triggerRule != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Automated Post-Trigger Action",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            RuleActionType.entries.forEach { act ->
+                                FilterChip(
+                                    selected = postTriggerAction == act,
+                                    onClick = { postTriggerAction = act },
+                                    label = { Text(act.displayName) }
+                                )
+                            }
+                        }
+                        if (postTriggerAction == RuleActionType.APPEND_TAG) {
+                            OutlinedTextField(
+                                value = actionPayload,
+                                onValueChange = { actionPayload = it },
+                                label = { Text("Tag to append (e.g. #urgent)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
             Button(
                 enabled = title.isNotBlank(),
                 onClick = {
@@ -574,6 +817,27 @@ fun TaskEditorBottomSheet(
                         )
                     }
                     val normalizedChecklist = checklist.mapIndexed { idx, item -> item.copy(sortOrder = idx) }
+                    val zone = java.time.ZoneId.systemDefault()
+                    val targetDate = java.time.LocalDate.now().plusDays(selectedDateOffsetDays.toLong())
+                    val computedDueMs = when (schedulingMode) {
+                        TaskSchedulingMode.PLANNED -> targetDate
+                            .atTime(
+                                (scheduledStartMinute / 60).coerceIn(0, 23),
+                                (scheduledStartMinute % 60).coerceIn(0, 59)
+                            )
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                        TaskSchedulingMode.ALL_DAY -> targetDate
+                            .atStartOfDay(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                        TaskSchedulingMode.INBOX -> initialTask.dueAtEpochMs
+                    }
+                    val updatedRule = triggerRule?.copy(
+                        postTriggerAction = postTriggerAction,
+                        actionPayload = actionPayload.trim().takeIf { it.isNotBlank() }
+                    )
                     onSave(
                         initialTask.copy(
                             title = title.trim(),
@@ -583,12 +847,16 @@ fun TaskEditorBottomSheet(
                             priority = priority,
                             energyLevel = energy,
                             estimatedMinutes = estimatedMinutes,
+                            schedulingMode = schedulingMode,
+                            scheduledStartMinute = if (schedulingMode == TaskSchedulingMode.PLANNED) scheduledStartMinute else null,
+                            colorHex = colorHex,
+                            dueAtEpochMs = computedDueMs,
                             isPrivate = isPrivate,
                             isWorkRelated = isWorkRelated,
                             checklist = normalizedChecklist,
                             autoResetChecklistOnRecur = autoResetChecklist,
                             attachments = attachments,
-                            triggerRule = triggerRule,
+                            triggerRule = updatedRule,
                             recurrence = rec,
                             actionLink = link
                         )

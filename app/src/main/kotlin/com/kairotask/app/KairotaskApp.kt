@@ -9,8 +9,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.kairotask.app.core.billing.BillingManager
 import com.kairotask.app.core.database.KairotaskRepository
+import com.kairotask.app.core.database.TaskFocusTimerManager
 import com.kairotask.app.core.security.AppLockLifecycleObserver
 import com.kairotask.app.notification.KairotaskNotificationManager
+import com.kairotask.app.wear.WearDataLayerBridge
 import com.kairotask.app.widget.WidgetRefreshHelper
 import com.kairotask.app.worker.ContextSyncWorker
 import com.kairotask.app.worker.DriveSyncWorker
@@ -30,6 +32,8 @@ class KairotaskApp : Application(), Configuration.Provider {
     @Inject lateinit var billingManager: BillingManager
     @Inject lateinit var notificationManager: KairotaskNotificationManager
     @Inject lateinit var repository: KairotaskRepository
+    @Inject lateinit var focusTimerManager: TaskFocusTimerManager
+    @Inject lateinit var wearDataLayerBridge: WearDataLayerBridge
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -49,14 +53,29 @@ class KairotaskApp : Application(), Configuration.Provider {
         // Create notification channels for context triggers and background monitor
         notificationManager.ensureChannelsCreated()
 
+        // Bind ongoing Focus Timer notification updates
+        focusTimerManager.setNotificationListener { session ->
+            if (session == null) {
+                notificationManager.cancelFocusTimerNotification()
+            } else {
+                notificationManager.showFocusTimerNotification(
+                    taskTitle = session.taskTitle,
+                    emoji = session.taskEmoji,
+                    elapsedFormatted = session.elapsedFormatted,
+                    remainingFormatted = session.remainingFormatted,
+                    isPaused = session.isPaused
+                )
+            }
+        }
+
         // Connect Google Play Billing v7 (offline cache remains active if offline)
         billingManager.startConnection()
 
         // Schedule resilient periodic background context evaluation via WorkManager
         scheduleContextSyncWorker()
 
-        // Observe all local SQLCipher mutations to keep Glance widgets fresh and
-        // enqueue debounced Zero-Knowledge Google Drive Sync when opted in under Pro.
+        // Observe all local SQLCipher mutations to keep Glance widgets & Wear OS watch fresh
+        // and enqueue debounced Zero-Knowledge Google Drive Sync when opted in under Pro.
         observeLocalMutations()
     }
 
@@ -64,6 +83,7 @@ class KairotaskApp : Application(), Configuration.Provider {
         appScope.launch {
             repository.localMutationsFlow.collect {
                 WidgetRefreshHelper.refreshAll(this@KairotaskApp)
+                wearDataLayerBridge.syncHereNowToWatch()
 
                 if (billingManager.entitlementState.value.isPro) {
                     val settings = runCatching { repository.getSettings() }.getOrNull()

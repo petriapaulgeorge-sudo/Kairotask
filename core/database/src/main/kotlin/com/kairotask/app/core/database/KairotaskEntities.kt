@@ -14,6 +14,10 @@ data class TaskEntity(
     val priority: TaskPriority,
     val energyLevel: EnergyLevel,
     val estimatedMinutes: Int,
+    val schedulingMode: TaskSchedulingMode = TaskSchedulingMode.INBOX,
+    val scheduledStartMinute: Int? = null,
+    val colorHex: String = Task.DEFAULT_COLOR_HEX,
+    val actualMinutesSpent: Int = 0,
     val status: TaskStatus,
     val isPrivate: Boolean,
     val isWorkRelated: Boolean,
@@ -34,6 +38,15 @@ data class TaskEntity(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val isStickyNotification: Boolean
+)
+
+@Entity(tableName = "trigger_groups")
+data class TriggerGroupEntity(
+    @PrimaryKey val id: String,
+    val taskId: String,
+    val ruleJson: String,
+    val postTriggerAction: RuleActionType = RuleActionType.NOTIFY_ONLY,
+    val actionPayload: String? = null
 )
 
 @Entity(tableName = "smart_places")
@@ -127,6 +140,10 @@ fun TaskEntity.toDomain() = Task(
     priority = priority,
     energyLevel = energyLevel,
     estimatedMinutes = estimatedMinutes,
+    schedulingMode = schedulingMode,
+    scheduledStartMinute = scheduledStartMinute,
+    colorHex = colorHex,
+    actualMinutesSpent = actualMinutesSpent,
     status = status,
     isPrivate = isPrivate,
     isWorkRelated = isWorkRelated,
@@ -158,6 +175,10 @@ fun Task.toEntity() = TaskEntity(
     priority = priority,
     energyLevel = energyLevel,
     estimatedMinutes = estimatedMinutes,
+    schedulingMode = schedulingMode,
+    scheduledStartMinute = scheduledStartMinute,
+    colorHex = colorHex,
+    actualMinutesSpent = actualMinutesSpent,
     status = status,
     isPrivate = isPrivate,
     isWorkRelated = isWorkRelated,
