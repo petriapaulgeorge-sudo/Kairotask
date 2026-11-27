@@ -145,7 +145,10 @@ class ContextRuntimeCoordinator @Inject constructor(
             val topTask = firedTasks.first()
             val intent = Intent(context, InCallOverlayService::class.java).apply {
                 putExtra(InCallOverlayService.EXTRA_CALLER_NAME, callEvent.contactName ?: callEvent.phoneNumber ?: "Active Call")
-                putExtra(InCallOverlayService.EXTRA_TASK_TITLE, if (topTask.isPrivate) "Private Talking Points (Unlock Vault)" else topTask.title)
+                putExtra(
+                    InCallOverlayService.EXTRA_TASK_TITLE,
+                    if (topTask.isPrivate) "🔒 Private Talking Points (Unlock Vault)" else "${topTask.emoji} ${topTask.title}"
+                )
                 putExtra(InCallOverlayService.EXTRA_TASK_NOTES, if (topTask.isPrivate) "" else topTask.notes)
                 putStringArrayListExtra(
                     InCallOverlayService.EXTRA_CHECKLIST_ITEMS,

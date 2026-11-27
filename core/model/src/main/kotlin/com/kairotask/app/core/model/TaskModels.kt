@@ -47,7 +47,8 @@ data class ChecklistItem(
     val id: String = UUID.randomUUID().toString(),
     val text: String,
     val isCompleted: Boolean = false,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val resetOnRecurrence: Boolean = true
 )
 
 @Serializable
@@ -74,6 +75,8 @@ data class TaskActionLink(
 data class Task(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
+    val emoji: String = DEFAULT_EMOJI,
+    val isEmojiUserLocked: Boolean = false,
     val notes: String = "",
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val energyLevel: EnergyLevel = EnergyLevel.MEDIUM,
@@ -106,7 +109,33 @@ data class Task(
         get() = triggerRule?.containsCommunicationCondition() == true ||
             actionLink?.type == ActionLinkType.DIAL_CONTACT
 
+    /**
+     * Distinguishes active Smart Reminders (bound to time or context trigger)
+     * from calm To-Do Inbox items (zero notification pressure).
+     */
+    val isReminder: Boolean
+        get() = triggerRule != null || dueAtEpochMs != null
+
+    val isTodo: Boolean
+        get() = !isReminder
+
+    val primaryTriggerGlyph: String?
+        get() {
+            val conds = triggerRule?.allConditions().orEmpty()
+            return when {
+                conds.any { it is TriggerCondition.LocationArrive || it is TriggerCondition.LocationLeave || it is TriggerCondition.LocationDwell || it is TriggerCondition.LocationReturnAfterAbsence || it is TriggerCondition.EnRouteCorridor } -> "📍"
+                conds.any { it is TriggerCondition.CarEnter || it is TriggerCondition.CarExit } -> "🚗"
+                conds.any { it is TriggerCondition.PhoneCall } -> "📞"
+                conds.any { it is TriggerCondition.MessagingKeyword } -> "💬"
+                conds.any { it is TriggerCondition.NfcTap } -> "🏷️"
+                conds.any { it is TriggerCondition.SolarEvent } -> "🌅"
+                conds.any { it is TriggerCondition.ExactTime || it is TriggerCondition.TimeWindow } || dueAtEpochMs != null -> "⏰"
+                else -> null
+            }
+        }
+
     companion object {
+        const val DEFAULT_EMOJI = "📌"
         const val DECAY_DISMISSAL_THRESHOLD = 3
     }
 }

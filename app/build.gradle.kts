@@ -72,6 +72,7 @@ dependencies {
     implementation(project(":feature:calendar"))
     implementation(project(":feature:map"))
     implementation(project(":feature:system"))
+    implementation(project(":feature:stats"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)

@@ -3,6 +3,7 @@ package com.kairotask.app.feature.dashboard
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,12 +15,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import com.kairotask.app.core.model.*
 import com.kairotask.app.core.security.AppLockLifecycleObserver
 import com.kairotask.app.core.security.VaultEncryptionManager
+import com.kairotask.app.core.ui.components.LinkifiedNotesText
+import com.kairotask.app.core.ui.components.LiveEmojiSuggestionBar
 import com.kairotask.app.core.ui.theme.KairotaskColors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -50,13 +59,16 @@ fun TaskEditorBottomSheet(
     val scope = rememberCoroutineScope()
 
     var title by remember { mutableStateOf(initialTask.title) }
+    var selectedEmoji by remember { mutableStateOf(initialTask.emoji) }
+    var isEmojiUserLocked by remember { mutableStateOf(initialTask.isEmojiUserLocked) }
     var notes by remember { mutableStateOf(initialTask.notes) }
+    var notesExpanded by remember { mutableStateOf(initialTask.notes.isNotBlank()) }
     var priority by remember { mutableStateOf(initialTask.priority) }
     var energy by remember { mutableStateOf(initialTask.energyLevel) }
     var estimatedMinutes by remember { mutableIntStateOf(initialTask.estimatedMinutes) }
     var isPrivate by remember { mutableStateOf(initialTask.isPrivate) }
     var isWorkRelated by remember { mutableStateOf(initialTask.isWorkRelated) }
-    var checklist by remember { mutableStateOf(initialTask.checklist) }
+    var checklist by remember { mutableStateOf(initialTask.checklist.sortedBy { it.sortOrder }) }
     var newChecklistItem by remember { mutableStateOf("") }
     var autoResetChecklist by remember { mutableStateOf(initialTask.autoResetChecklistOnRecur) }
     var attachments by remember { mutableStateOf(initialTask.attachments) }
@@ -69,6 +81,16 @@ fun TaskEditorBottomSheet(
     var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
     var showAddMemoDialog by remember { mutableStateOf(false) }
     var showPrivateRequiresPinPrompt by remember { mutableStateOf(false) }
+
+    // Live <1ms Multilingual Emoji Suggester (Top 10 languages)
+    val emojiSuggestions = remember(title) {
+        MultilingualEmojiSuggester.suggest(title)
+    }
+    LaunchedEffect(emojiSuggestions.primaryEmoji, isEmojiUserLocked) {
+        if (!isEmojiUserLocked && title.isNotBlank()) {
+            selectedEmoji = emojiSuggestions.primaryEmoji
+        }
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -127,10 +149,24 @@ fun TaskEditorBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (initialTask.title.isBlank()) "Create Rich Task" else "Edit Task",
-                    style = MaterialTheme.typography.titleLarge
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedEmoji, fontSize = 24.sp)
+                    Column {
+                        Text(
+                            if (initialTask.title.isBlank()) "Create Rich Task" else "Task Detail & Editor",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (triggerRule != null || initialTask.dueAtEpochMs != null) {
+                                "Smart Reminder (Trigger active)"
+                            } else {
+                                "Calm To-Do (No notification pressure)"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 if (initialTask.title.isNotBlank()) {
                     IconButton(onClick = { onDelete(initialTask) }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = KairotaskColors.DangerRed)
@@ -138,21 +174,76 @@ fun TaskEditorBottomSheet(
                 }
             }
 
+            // Live Multilingual Emoji Suggestions + Full Picker
+            LiveEmojiSuggestionBar(
+                selectedEmoji = selectedEmoji,
+                isUserLocked = isEmojiUserLocked,
+                suggestions = emojiSuggestions.candidates,
+                onSelectAndLockEmoji = { emoji ->
+                    selectedEmoji = emoji
+                    isEmojiUserLocked = true
+                },
+                onUnlockAutoSuggest = {
+                    isEmojiUserLocked = false
+                    selectedEmoji = emojiSuggestions.primaryEmoji
+                }
+            )
+
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
+                leadingIcon = { Text(selectedEmoji, fontSize = 20.sp) },
                 label = { Text("Task Title") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text("Notes / Talking Points") },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Expandable Interactive Rich Notes with Automatic Linkification (URLs, Phones, Street Addresses)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Interactive Rich Notes", style = MaterialTheme.typography.labelLarge)
+                        TextButton(onClick = { notesExpanded = !notesExpanded }) {
+                            Text(if (notesExpanded) "Collapse" else "Expand")
+                        }
+                    }
+
+                    if (notes.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Tap links, phone numbers, or addresses:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                LinkifiedNotesText(notes = notes)
+                            }
+                        }
+                    }
+
+                    if (notesExpanded) {
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            placeholder = { Text("Add talking points, URLs, phone numbers, or street addresses...") },
+                            minLines = 3,
+                            maxLines = 8,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
 
             // Priority + Energy selectors
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -188,7 +279,7 @@ fun TaskEditorBottomSheet(
                 Text("Estimated Duration: ~${estimatedMinutes} min", style = MaterialTheme.typography.labelLarge)
                 Slider(
                     value = estimatedMinutes.toFloat(),
-                    onValueChange = { estimatedMinutes = (it.toInt() / 5) * 5 },
+                    onValueChange = { estimatedMinutes = ((it.toInt() / 5) * 5).coerceAtLeast(5) },
                     valueRange = 5f..120f
                 )
             }
@@ -224,15 +315,15 @@ fun TaskEditorBottomSheet(
                 Switch(checked = isWorkRelated, onCheckedChange = { isWorkRelated = it })
             }
 
-            // Quick Context Trigger Binding
+            // Context Trigger Binding
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Context Trigger", style = MaterialTheme.typography.labelLarge)
+                    Text("Context Trigger (Smart Reminder)", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        text = triggerRule?.describeHumanReadable() ?: "No context trigger (manual / time-only)",
+                        text = triggerRule?.describeHumanReadable() ?: "None — stays in calm To-Do Inbox",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -252,7 +343,7 @@ fun TaskEditorBottomSheet(
                                         )
                                     )
                                 },
-                                label = { Text("@${place.name}") }
+                                label = { Text("📍 @${place.name}") }
                             )
                         }
                         if (carProfiles.isNotEmpty()) {
@@ -264,7 +355,7 @@ fun TaskEditorBottomSheet(
                                         )
                                     )
                                 },
-                                label = { Text("@ExitCar") }
+                                label = { Text("🚗 @ExitCar") }
                             )
                         }
                         AssistChip(
@@ -273,7 +364,7 @@ fun TaskEditorBottomSheet(
                                     rootNode = RuleNode.Leaf(TriggerCondition.SolarEvent(SolarEventType.SUNSET))
                                 )
                             },
-                            label = { Text("@Sunset") }
+                            label = { Text("🌅 @Sunset") }
                         )
                         if (nfcTags.isNotEmpty()) {
                             AssistChip(
@@ -283,13 +374,13 @@ fun TaskEditorBottomSheet(
                                         rootNode = RuleNode.Leaf(TriggerCondition.NfcTap(t.tagUid, t.label))
                                     )
                                 },
-                                label = { Text("@NFC") }
+                                label = { Text("🏷️ @NFC") }
                             )
                         }
                         if (triggerRule != null) {
                             AssistChip(
                                 onClick = { triggerRule = null },
-                                label = { Text("Clear") }
+                                label = { Text("Clear (Make To-Do)") }
                             )
                         }
                     }
@@ -321,59 +412,42 @@ fun TaskEditorBottomSheet(
                 }
             }
 
-            // Smart Checklist Builder
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Smart Checklist (${checklist.size})", style = MaterialTheme.typography.labelLarge)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Auto-reset", style = MaterialTheme.typography.labelSmall)
-                            Checkbox(checked = autoResetChecklist, onCheckedChange = { autoResetChecklist = it })
-                        }
-                    }
-                    checklist.forEach { item ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("• ${item.text}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            IconButton(
-                                onClick = { checklist = checklist.filterNot { it.id == item.id } },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = newChecklistItem,
-                            onValueChange = { newChecklistItem = it },
-                            placeholder = { Text("Add checklist item") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
+            // Enhanced Subtasks Builder with Progress Bar, Drag-to-Reorder, and per-item resetOnRecurrence
+            SubtasksReorderableSection(
+                checklist = checklist,
+                autoResetChecklist = autoResetChecklist,
+                newItemText = newChecklistItem,
+                onNewItemTextChange = { newChecklistItem = it },
+                onToggleTaskLevelAutoReset = { autoResetChecklist = it },
+                onAddItem = {
+                    if (newChecklistItem.isNotBlank()) {
+                        checklist = checklist + ChecklistItem(
+                            text = newChecklistItem.trim(),
+                            sortOrder = checklist.size,
+                            resetOnRecurrence = true
                         )
-                        FilledTonalButton(
-                            onClick = {
-                                if (newChecklistItem.isNotBlank()) {
-                                    checklist = checklist + ChecklistItem(
-                                        text = newChecklistItem.trim(),
-                                        sortOrder = checklist.size
-                                    )
-                                    newChecklistItem = ""
-                                }
-                            }
-                        ) { Text("Add") }
+                        newChecklistItem = ""
+                    }
+                },
+                onToggleItemCompleted = { id ->
+                    checklist = checklist.map { if (it.id == id) it.copy(isCompleted = !it.isCompleted) else it }
+                },
+                onToggleItemResetOnRecur = { id ->
+                    checklist = checklist.map { if (it.id == id) it.copy(resetOnRecurrence = !it.resetOnRecurrence) else it }
+                },
+                onRemoveItem = { id ->
+                    checklist = checklist.filterNot { it.id == id }
+                        .mapIndexed { idx, item -> item.copy(sortOrder = idx) }
+                },
+                onMoveItem = { fromIdx, toIdx ->
+                    if (fromIdx in checklist.indices && toIdx in checklist.indices && fromIdx != toIdx) {
+                        val mutable = checklist.toMutableList()
+                        val moved = mutable.removeAt(fromIdx)
+                        mutable.add(toIdx, moved)
+                        checklist = mutable.mapIndexed { idx, item -> item.copy(sortOrder = idx) }
                     }
                 }
-            }
+            )
 
             // Encrypted File Vault Attachments (AES-256-GCM)
             Surface(
@@ -499,16 +573,19 @@ fun TaskEditorBottomSheet(
                             targetValue = actionContactOrCoord.trim()
                         )
                     }
+                    val normalizedChecklist = checklist.mapIndexed { idx, item -> item.copy(sortOrder = idx) }
                     onSave(
                         initialTask.copy(
                             title = title.trim(),
+                            emoji = selectedEmoji,
+                            isEmojiUserLocked = isEmojiUserLocked,
                             notes = notes.trim(),
                             priority = priority,
                             energyLevel = energy,
                             estimatedMinutes = estimatedMinutes,
                             isPrivate = isPrivate,
                             isWorkRelated = isWorkRelated,
-                            checklist = checklist,
+                            checklist = normalizedChecklist,
                             autoResetChecklistOnRecur = autoResetChecklist,
                             attachments = attachments,
                             triggerRule = triggerRule,
@@ -522,7 +599,7 @@ fun TaskEditorBottomSheet(
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text("Save to Encrypted Vault")
+                Text("Save $selectedEmoji to Encrypted Vault")
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -587,5 +664,169 @@ fun TaskEditorBottomSheet(
                 TextButton(onClick = { showAddMemoDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun SubtasksReorderableSection(
+    checklist: List<ChecklistItem>,
+    autoResetChecklist: Boolean,
+    newItemText: String,
+    onNewItemTextChange: (String) -> Unit,
+    onToggleTaskLevelAutoReset: (Boolean) -> Unit,
+    onAddItem: () -> Unit,
+    onToggleItemCompleted: (String) -> Unit,
+    onToggleItemResetOnRecur: (String) -> Unit,
+    onRemoveItem: (String) -> Unit,
+    onMoveItem: (fromIdx: Int, toIdx: Int) -> Unit
+) {
+    val doneCount = checklist.count { it.isCompleted }
+    val totalCount = checklist.size
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (totalCount > 0) "Subtasks ($doneCount/$totalCount completed)" else "Subtasks",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = "Drag handle to reorder • ↻ toggles reset on recurrence",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reset", style = MaterialTheme.typography.labelSmall)
+                    Checkbox(checked = autoResetChecklist, onCheckedChange = onToggleTaskLevelAutoReset)
+                }
+            }
+
+            if (totalCount > 0) {
+                LinearProgressIndicator(
+                    progress = { doneCount.toFloat() / totalCount.toFloat() },
+                    color = if (doneCount == totalCount) KairotaskColors.EmeraldMint else KairotaskColors.ElectricIndigo,
+                    trackColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                )
+            }
+
+            checklist.forEachIndexed { index, item ->
+                var dragOffsetY by remember(item.id) { mutableFloatStateOf(0f) }
+                var isDragging by remember(item.id) { mutableStateOf(false) }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isDragging) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    shadowElevation = if (isDragging) 6.dp else 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer { translationY = dragOffsetY }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Drag-to-reorder handle
+                        Icon(
+                            Icons.Rounded.DragHandle,
+                            contentDescription = "Drag to reorder subtask",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .pointerInput(item.id, index, checklist.size) {
+                                    detectDragGestures(
+                                        onDragStart = { isDragging = true },
+                                        onDragEnd = {
+                                            isDragging = false
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            isDragging = false
+                                            dragOffsetY = 0f
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+                                            val rowThresholdPx = 90f
+                                            if (dragOffsetY > rowThresholdPx && index < checklist.lastIndex) {
+                                                onMoveItem(index, index + 1)
+                                                dragOffsetY = 0f
+                                            } else if (dragOffsetY < -rowThresholdPx && index > 0) {
+                                                onMoveItem(index, index - 1)
+                                                dragOffsetY = 0f
+                                            }
+                                        }
+                                    )
+                                }
+                        )
+
+                        Checkbox(
+                            checked = item.isCompleted,
+                            onCheckedChange = { onToggleItemCompleted(item.id) },
+                            modifier = Modifier.size(32.dp)
+                        )
+
+                        Text(
+                            text = item.text,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                fontWeight = if (isDragging) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Per-subtask resetOnRecurrence toggle
+                        IconButton(
+                            onClick = { onToggleItemResetOnRecur(item.id) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Autorenew,
+                                contentDescription = "Reset subtask on recurrence",
+                                tint = if (item.resetOnRecurrence && autoResetChecklist) {
+                                    KairotaskColors.EmeraldMint
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onRemoveItem(item.id) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = newItemText,
+                    onValueChange = onNewItemTextChange,
+                    placeholder = { Text("Add subtask item") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(onClick = onAddItem) { Text("Add") }
+            }
+        }
     }
 }

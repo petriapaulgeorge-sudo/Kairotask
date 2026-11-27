@@ -23,6 +23,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kairotask.app.core.billing.BillingManager
 import com.kairotask.app.core.database.KairotaskRepository
+import com.kairotask.app.core.model.AppThemeMode
 import com.kairotask.app.core.security.BiometricAuthManager
 import com.kairotask.app.core.security.PinSecurityManager
 import com.kairotask.app.core.ui.billing.ProPaywallScreen
@@ -33,6 +34,7 @@ import com.kairotask.app.feature.calendar.CalendarScreen
 import com.kairotask.app.feature.dashboard.DashboardScreen
 import com.kairotask.app.feature.map.MapPlacesScreen
 import com.kairotask.app.feature.onboarding.OnboardingScreen
+import com.kairotask.app.feature.stats.StatsScreen
 import com.kairotask.app.feature.system.SystemScreen
 import com.kairotask.app.nfc.NfcAnchorManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -54,7 +56,8 @@ private enum class KairoTab(
 /**
  * Extends FragmentActivity to support androidx.biometric.BiometricPrompt (BIOMETRIC_STRONG).
  * Dynamically enforces FLAG_SECURE on lock screen and private vault screens to block screenshots
- * and Recent Apps previews.
+ * and Recent Apps previews. Applies user's live Light / Dark / System / AMOLED Pitch Black /
+ * Material You Dynamic Color preferences across the entire app.
  */
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
@@ -75,17 +78,20 @@ class MainActivity : FragmentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            KairotaskTheme {
-                val securityState by pinSecurityManager.state.collectAsStateWithLifecycle()
-                val billingState by billingManager.state.collectAsStateWithLifecycle()
-                val settings by repository.settingsFlow.collectAsStateWithLifecycle(
-                    initialValue = null
-                )
-                val quickAddPending by openQuickAddSignal.collectAsStateWithLifecycle()
+            val securityState by pinSecurityManager.state.collectAsStateWithLifecycle()
+            val billingState by billingManager.state.collectAsStateWithLifecycle()
+            val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+            val quickAddPending by openQuickAddSignal.collectAsStateWithLifecycle()
 
-                var showPaywall by remember { mutableStateOf(false) }
-                var sensitiveScreenActive by remember { mutableStateOf(false) }
+            var showPaywall by remember { mutableStateOf(false) }
+            var showStats by remember { mutableStateOf(false) }
+            var sensitiveScreenActive by remember { mutableStateOf(false) }
 
+            KairotaskTheme(
+                themeMode = settings?.themeMode ?: AppThemeMode.SYSTEM,
+                amoledPitchBlack = settings?.amoledPitchBlack ?: false,
+                dynamicColorEnabled = settings?.dynamicColorEnabled ?: false
+            ) {
                 // Enforce WindowManager.LayoutParams.FLAG_SECURE on lock screen and private vault views
                 val shouldBlockScreenshots = securityState.isLocked || sensitiveScreenActive
                 LaunchedEffect(shouldBlockScreenshots) {
@@ -123,6 +129,10 @@ class MainActivity : FragmentActivity() {
                         )
                     }
 
+                    showStats -> {
+                        StatsScreen(onBack = { showStats = false })
+                    }
+
                     settings != null && !settings!!.onboardingCompleted -> {
                         OnboardingScreen(
                             onFinished = {
@@ -137,6 +147,7 @@ class MainActivity : FragmentActivity() {
                             onTriggerQuickAdd = { openQuickAddSignal.value = true },
                             onQuickAddHandled = { openQuickAddSignal.value = false },
                             onOpenProPaywall = { showPaywall = true },
+                            onOpenStats = { showStats = true },
                             onSensitiveScreenChanged = { sensitiveScreenActive = it }
                         )
                     }
@@ -177,6 +188,7 @@ private fun MainFourTabShell(
     onTriggerQuickAdd: () -> Unit,
     onQuickAddHandled: () -> Unit,
     onOpenProPaywall: () -> Unit,
+    onOpenStats: () -> Unit,
     onSensitiveScreenChanged: (Boolean) -> Unit
 ) {
     val navController = rememberNavController()
@@ -233,11 +245,12 @@ private fun MainFourTabShell(
                     showQuickAddTrigger = quickAddPending,
                     onQuickAddHandled = onQuickAddHandled,
                     onOpenProPaywall = onOpenProPaywall,
+                    onOpenStats = onOpenStats,
                     onSensitiveScreenChanged = onSensitiveScreenChanged
                 )
             }
             composable(KairoTab.CALENDAR.route) {
-                CalendarScreen()
+                CalendarScreen(onOpenStats = onOpenStats)
             }
             composable(KairoTab.MAP.route) {
                 MapPlacesScreen(onOpenProPaywall = onOpenProPaywall)

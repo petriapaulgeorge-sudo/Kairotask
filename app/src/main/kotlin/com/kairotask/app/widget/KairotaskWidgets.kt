@@ -78,7 +78,7 @@ class HereAndNowWidget : GlanceAppWidget() {
                     )
                 } else {
                     tasks.forEach { task ->
-                        val label = if (task.isPrivate) "🔒 Private Vault Task" else "• ${task.title}"
+                        val label = if (task.isPrivate) "🔒 Private Vault Task" else "${task.emoji} ${task.title}"
                         Text(
                             text = label,
                             maxLines = 1,

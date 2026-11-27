@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kairotask.app.core.model.GlobalAutomationSettings
 import com.kairotask.app.core.security.PinSecurityManager
 import com.kairotask.app.core.security.SecureMetaStore
@@ -30,7 +32,7 @@ import javax.inject.Singleton
         TaskCompletionEntity::class,
         AppConfigEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(KairotaskTypeConverters::class)
@@ -43,6 +45,19 @@ abstract class KairotaskDatabase : RoomDatabase() {
     abstract fun triggerAuditDao(): TriggerAuditDao
     abstract fun taskCompletionDao(): TaskCompletionDao
     abstract fun appConfigDao(): AppConfigDao
+
+    companion object {
+        /**
+         * Clean non-destructive SQLCipher migration adding live multilingual emoji metadata
+         * to existing encrypted tasks tables.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN emoji TEXT NOT NULL DEFAULT '📌'")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN isEmojiUserLocked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
 }
 
 /**
@@ -110,7 +125,7 @@ class DatabaseSessionManager @Inject constructor(
         val factory = SupportOpenHelperFactory(passphrase)
         return Room.databaseBuilder(context, KairotaskDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .fallbackToDestructiveMigration()
+            .addMigrations(KairotaskDatabase.MIGRATION_1_2)
             .build()
     }
 

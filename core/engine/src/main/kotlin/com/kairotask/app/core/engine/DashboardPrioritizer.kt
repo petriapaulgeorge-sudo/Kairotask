@@ -2,6 +2,12 @@ package com.kairotask.app.core.engine
 
 import com.kairotask.app.core.model.*
 
+enum class TaskKindFilter(val label: String) {
+    ALL("All"),
+    TODO_ONLY("To-Do"),
+    REMINDERS_ONLY("Reminders")
+}
+
 enum class DashboardFilterChip(val label: String) {
     ALL("All"),
     UNDER_15_MIN("< 15 min"),
@@ -25,7 +31,8 @@ object DashboardPrioritizer {
     fun rank(
         tasks: List<Task>,
         snapshot: ContextSnapshot,
-        filter: DashboardFilterChip = DashboardFilterChip.ALL
+        filter: DashboardFilterChip = DashboardFilterChip.ALL,
+        kindFilter: TaskKindFilter = TaskKindFilter.ALL
     ): List<PrioritizedTask> {
         val activePlaceIds = snapshot.placePresence
             .filterValues { it.isInside }
@@ -35,6 +42,13 @@ object DashboardPrioritizer {
         return tasks
             .asSequence()
             .filter { it.status == TaskStatus.ACTIVE || it.status == TaskStatus.SNOOZED }
+            .filter { task ->
+                when (kindFilter) {
+                    TaskKindFilter.ALL -> true
+                    TaskKindFilter.TODO_ONLY -> task.isTodo
+                    TaskKindFilter.REMINDERS_ONLY -> task.isReminder
+                }
+            }
             .filter { task ->
                 if (snapshot.globalSettings.vacationFocusModeEnabled &&
                     (task.isWorkRelated || task.isCommuteOrSchool)

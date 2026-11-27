@@ -2,11 +2,13 @@ package com.kairotask.app.feature.system
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +28,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kairotask.app.core.engine.DetectedActivityType
+import com.kairotask.app.core.model.AppThemeMode
 import com.kairotask.app.core.model.AuditOutcome
 import com.kairotask.app.core.model.Task
 import com.kairotask.app.core.security.PinSetupResult
@@ -245,6 +248,102 @@ fun SystemScreen(
                     onLockNow = { viewModel.pinSecurityManager.lockNow() },
                     onOpenProPaywall = onOpenProPaywall
                 )
+            }
+
+            // 2b. Appearance (Light / Dark / System, AMOLED Pitch Black & Material You Dynamic Color)
+            item {
+                val systemDark = isSystemInDarkTheme()
+                val isDarkActive = when (state.settings.themeMode) {
+                    AppThemeMode.DARK -> true
+                    AppThemeMode.LIGHT -> false
+                    AppThemeMode.SYSTEM -> systemDark
+                }
+                val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+                ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Palette, contentDescription = null, tint = KairotaskColors.KairosAmber)
+                            Column {
+                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Theme mode, OLED night-driving pitch black & Material You",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // 3-Way Theme Selector: System Default, Light Mode, Dark Mode
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            AppThemeMode.entries.forEachIndexed { idx, mode ->
+                                SegmentedButton(
+                                    selected = state.settings.themeMode == mode,
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, AppThemeMode.entries.size)
+                                ) {
+                                    Text(mode.displayName, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+
+                        // AMOLED Pitch Black Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("AMOLED Pure Black", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = if (isDarkActive) {
+                                        "True #000000 background & #0D0D0D cards to save OLED battery and cut glare during night driving"
+                                    } else {
+                                        "Switch to Dark Mode (or System Dark) to activate pure black OLED surfaces"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.settings.amoledPitchBlack,
+                                enabled = isDarkActive,
+                                onCheckedChange = viewModel::setAmoledPitchBlack
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        // Material You Dynamic Color Toggle (Android 12+)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Material You Dynamic Color", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = if (supportsDynamicColor) {
+                                        "Use Android 12+ wallpaper-derived colors instead of Kairotask Sapphire & Amber"
+                                    } else {
+                                        "Requires Android 12 or higher"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.settings.dynamicColorEnabled && supportsDynamicColor,
+                                enabled = supportsDynamicColor,
+                                onCheckedChange = viewModel::setDynamicColorEnabled
+                            )
+                        }
+                    }
+                }
             }
 
             // 3. System Health & OEM Battery Wizard

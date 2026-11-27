@@ -80,7 +80,7 @@ class KairotaskNotificationManager @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val displayTitle = if (task.isPrivate) "Private Kairotask Reminder" else task.title
+        val displayTitle = if (task.isPrivate) "🔒 Private Kairotask Reminder" else "${task.emoji} ${task.title}"
         val displayBody = if (task.isPrivate) {
             "Unlock Kairotask Vault to inspect private task details."
         } else {

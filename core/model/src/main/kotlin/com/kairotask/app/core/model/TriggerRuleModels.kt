@@ -289,9 +289,20 @@ data class QuietHoursConfig(
 }
 
 @Serializable
+enum class AppThemeMode(val displayName: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
+@Serializable
 data class GlobalAutomationSettings(
     val vacationFocusModeEnabled: Boolean = false,
+    val vacationModeDatesIso: Set<String> = emptySet(),
     val quietHours: QuietHoursConfig = QuietHoursConfig(),
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val amoledPitchBlack: Boolean = false,
+    val dynamicColorEnabled: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val demoSeedLoaded: Boolean = false
 )

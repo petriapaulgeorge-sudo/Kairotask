@@ -28,14 +28,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kairotask.app.core.engine.DashboardFilterChip
 import com.kairotask.app.core.engine.PrioritizedTask
+import com.kairotask.app.core.engine.TaskKindFilter
 import com.kairotask.app.core.model.*
 import com.kairotask.app.core.security.PinSetupResult
 import com.kairotask.app.core.security.PinVerificationResult
+import com.kairotask.app.core.ui.components.LinkifiedNotesText
+import com.kairotask.app.core.ui.components.LiveEmojiSuggestionBar
 import com.kairotask.app.core.ui.security.PinDialogMode
 import com.kairotask.app.core.ui.security.PinEntryDialog
 import com.kairotask.app.core.ui.theme.KairotaskColors
@@ -50,6 +54,7 @@ fun DashboardScreen(
     showQuickAddTrigger: Boolean,
     onQuickAddHandled: () -> Unit,
     onOpenProPaywall: () -> Unit,
+    onOpenStats: () -> Unit = {},
     onSensitiveScreenChanged: (Boolean) -> Unit,
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
@@ -62,6 +67,7 @@ fun DashboardScreen(
 
     var showQuickAddSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<Task?>(null) }
+    var promotingTodoTask by remember { mutableStateOf<Task?>(null) }
     var pendingStepUpTask by remember { mutableStateOf<Task?>(null) }
     var pendingStepUpAttachment by remember { mutableStateOf<VaultAttachment?>(null) }
     var viewingAttachment by remember { mutableStateOf<Pair<VaultAttachment, ByteArray>?>(null) }
@@ -95,7 +101,6 @@ fun DashboardScreen(
 
     fun requestStepUpAuth(reason: String, onAuthorized: () -> Unit) {
         if (!state.securityState.isAppLockEnabled) {
-            // App lock is disabled; allow viewing directly (private guard prompts when setting private)
             onAuthorized()
             return
         }
@@ -143,7 +148,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Context Header Card
+            // Context Header Card with Trophy / Streaks shortcut
             item {
                 ContextHeroCard(
                     currentPlaceLabel = state.currentPlaceLabel,
@@ -152,6 +157,7 @@ fun DashboardScreen(
                     completedToday = state.completedTodayCount,
                     vacationModeEnabled = state.settings.vacationFocusModeEnabled,
                     onToggleVacationMode = viewModel::toggleVacationFocusMode,
+                    onOpenStats = onOpenStats,
                     onOpenNewTask = { editingTask = Task(title = "") }
                 )
             }
@@ -187,6 +193,26 @@ fun DashboardScreen(
                                 )
                             }
                             Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                        }
+                    }
+                }
+            }
+
+            // Dedicated Separation Pill Bar: All | To-Do (Inbox) | Smart Reminders
+            item {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    TaskKindFilter.entries.forEachIndexed { idx, kind ->
+                        val label = when (kind) {
+                            TaskKindFilter.ALL -> "All (${state.todoCount + state.reminderCount})"
+                            TaskKindFilter.TODO_ONLY -> "To-Do (${state.todoCount})"
+                            TaskKindFilter.REMINDERS_ONLY -> "Reminders (${state.reminderCount})"
+                        }
+                        SegmentedButton(
+                            selected = state.selectedKindFilter == kind,
+                            onClick = { viewModel.selectKindFilter(kind) },
+                            shape = SegmentedButtonDefaults.itemShape(idx, TaskKindFilter.entries.size)
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -229,9 +255,9 @@ fun DashboardScreen(
                                 tint = KairotaskColors.EmeraldMint,
                                 modifier = Modifier.size(40.dp)
                             )
-                            Text("All clear for this context", style = MaterialTheme.typography.titleMedium)
+                            Text("All clear for this filter", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Tap + to capture a task with natural language like '@Home !high ~10m #low'.",
+                                "Tap + to capture a calm To-Do or add @Home / !high to create a Smart Reminder.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -249,6 +275,7 @@ fun DashboardScreen(
                     },
                     onOpenDetail = { openTaskWithPrivacyGuard(item.task) },
                     onToggleChecklist = { cid -> viewModel.toggleChecklistItem(item.task, cid) },
+                    onMakeReminderClick = { promotingTodoTask = item.task },
                     onActionLinkClick = { link ->
                         when (link.type) {
                             ActionLinkType.DIAL_CONTACT -> {
@@ -271,14 +298,32 @@ fun DashboardScreen(
         }
     }
 
-    // Quick-Capture Offline NLP Sheet
+    // 1-Tap "Make Reminder / Add Trigger" Quick Dialog for To-Do items
+    promotingTodoTask?.let { todo ->
+        QuickPromoteReminderDialog(
+            task = todo,
+            places = state.places,
+            carProfiles = state.carProfiles,
+            onPromote = { rule, dueMs ->
+                viewModel.promoteTodoToReminder(todo, rule, dueMs)
+                promotingTodoTask = null
+            },
+            onOpenFullEditor = {
+                promotingTodoTask = null
+                editingTask = todo
+            },
+            onDismiss = { promotingTodoTask = null }
+        )
+    }
+
+    // Quick-Capture Offline NLP + Live Multilingual Emoji Sheet
     if (showQuickAddSheet) {
         QuickCaptureBottomSheet(
             knownPlaces = state.places,
             knownNfcTags = state.nfcTags,
             onDismiss = { showQuickAddSheet = false },
-            onSubmit = { raw ->
-                viewModel.createQuickTask(raw)
+            onSubmit = { raw, emoji, locked ->
+                viewModel.createQuickTask(raw, emoji, locked)
                 showQuickAddSheet = false
             }
         )
@@ -368,7 +413,6 @@ fun DashboardScreen(
         )
     }
 
-    // Prompt to set up PIN first when marking a task isPrivate = true while App Lock is OFF
     if (showSetupPinForPrivateDialog) {
         PinEntryDialog(
             mode = PinDialogMode.SET_PRIMARY_PIN,
@@ -394,7 +438,7 @@ fun DashboardScreen(
         )
     }
 
-    // In-Memory Decrypted Vault Attachment Viewer (FLAG_SECURE active!)
+    // In-Memory Decrypted Vault Attachment Viewer (FLAG_SECURE active)
     viewingAttachment?.let { (attachment, bytes) ->
         AlertDialog(
             onDismissRequest = { viewingAttachment = null },
@@ -463,6 +507,7 @@ private fun ContextHeroCard(
     completedToday: Int,
     vacationModeEnabled: Boolean,
     onToggleVacationMode: () -> Unit,
+    onOpenStats: () -> Unit,
     onOpenNewTask: () -> Unit
 ) {
     ElevatedCard(
@@ -500,8 +545,17 @@ private fun ContextHeroCard(
                         )
                     }
                 }
-                FilledTonalIconButton(onClick = onOpenNewTask) {
-                    Icon(Icons.Rounded.EditNote, contentDescription = "Full Task Editor")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalIconButton(onClick = onOpenStats) {
+                        Icon(
+                            Icons.Rounded.EmojiEvents,
+                            contentDescription = "Productivity & Streaks",
+                            tint = KairotaskColors.KairosAmber
+                        )
+                    }
+                    FilledTonalIconButton(onClick = onOpenNewTask) {
+                        Icon(Icons.Rounded.EditNote, contentDescription = "Full Task Editor")
+                    }
                 }
             }
 
@@ -546,6 +600,7 @@ private fun PrioritizedTaskCard(
     onComplete: () -> Unit,
     onOpenDetail: () -> Unit,
     onToggleChecklist: (String) -> Unit,
+    onMakeReminderClick: () -> Unit,
     onActionLinkClick: (TaskActionLink) -> Unit,
     onSnooze1h: () -> Unit,
     onDecayReschedule: () -> Unit,
@@ -579,7 +634,7 @@ private fun PrioritizedTaskCard(
                     shape = CircleShape,
                     color = priorityColor.copy(alpha = 0.14f),
                     border = BorderStroke(1.5.dp, priorityColor),
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -591,32 +646,69 @@ private fun PrioritizedTaskCard(
                     }
                 }
 
+                // Prominent leading Emoji badge (or Lock for private vault tasks)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (task.isPrivate) "🔒" else task.emoji,
+                            fontSize = 18.sp
+                        )
+                    }
+                }
+
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (task.isPrivate) {
-                            Icon(
-                                Icons.Rounded.Lock,
-                                contentDescription = "Private Vault Task",
-                                tint = KairotaskColors.KairosAmber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
                         Text(
                             text = if (task.isPrivate) "Private Task • Tap to Verify" else task.title,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 
-                    // Context badges + metadata pills
+                    // Clear To-Do vs Smart Reminder distinction badge + context badges
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (task.isTodo) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = "To-Do • Calm Inbox",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else {
+                            val glyph = task.primaryTriggerGlyph ?: "⏰"
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = KairotaskColors.ElectricIndigo.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, KairotaskColors.ElectricIndigo.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = "$glyph Reminder",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
                         prioritized.contextBadges.forEach { badge ->
                             SuggestionChip(
                                 onClick = onOpenDetail,
@@ -650,9 +742,48 @@ private fun PrioritizedTaskCard(
                 }
             }
 
-            // Inline Smart Checklist preview (hidden if private)
+            // Interactive Rich Notes preview (linkified URLs, phones, street addresses)
+            if (!task.isPrivate && task.notes.isNotBlank()) {
+                LinkifiedNotesText(
+                    notes = task.notes,
+                    maxLines = 2
+                )
+            }
+
+            // Subtasks Visual Progress Bar + inline checklist preview (hidden if private)
             if (!task.isPrivate && task.checklist.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val doneCount = task.checklist.count { it.isCompleted }
+                val totalCount = task.checklist.size
+                val progress = doneCount.toFloat() / totalCount.toFloat()
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Subtasks • $doneCount/$totalCount completed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (doneCount == totalCount) KairotaskColors.EmeraldMint else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (task.autoResetChecklistOnRecur && task.recurrence != null) {
+                            Text(
+                                text = "Auto-resets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KairotaskColors.SoftIndigo
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = if (doneCount == totalCount) KairotaskColors.EmeraldMint else KairotaskColors.ElectricIndigo,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                    )
                     task.checklist.take(3).forEach { ci ->
                         Row(
                             modifier = Modifier
@@ -677,9 +808,9 @@ private fun PrioritizedTaskCard(
                             )
                         }
                     }
-                    if (task.checklist.size > 3) {
+                    if (totalCount > 3) {
                         Text(
-                            text = "+${task.checklist.size - 3} more checklist items",
+                            text = "+${totalCount - 3} more subtasks",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -687,21 +818,38 @@ private fun PrioritizedTaskCard(
                 }
             }
 
-            // 1-Tap Action Link (Dial / Navigate)
-            if (!task.isPrivate && task.actionLink != null && task.actionLink!!.type != ActionLinkType.NONE) {
-                val link = task.actionLink!!
-                FilledTonalButton(
-                    onClick = { onActionLinkClick(link) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(
-                        if (link.type == ActionLinkType.DIAL_CONTACT) Icons.Rounded.Call else Icons.Rounded.Navigation,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(link.label.ifBlank { link.targetValue }, style = MaterialTheme.typography.labelMedium)
+            // Bottom quick action bar: 1-tap "Make Reminder" on To-Dos OR 1-tap Action Link
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (task.isTodo) {
+                    FilledTonalButton(
+                        onClick = onMakeReminderClick,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.AddAlert, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Trigger / Make Reminder", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (!task.isPrivate && task.actionLink != null && task.actionLink!!.type != ActionLinkType.NONE) {
+                    val link = task.actionLink!!
+                    FilledTonalButton(
+                        onClick = { onActionLinkClick(link) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            if (link.type == ActionLinkType.DIAL_CONTACT) Icons.Rounded.Call else Icons.Rounded.Navigation,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(link.label.ifBlank { link.targetValue }, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
 
@@ -735,17 +883,113 @@ private fun PrioritizedTaskCard(
     }
 }
 
+@Composable
+private fun QuickPromoteReminderDialog(
+    task: Task,
+    places: List<SmartPlace>,
+    carProfiles: List<CarBluetoothProfile>,
+    onPromote: (TriggerRule?, Long?) -> Unit,
+    onOpenFullEditor: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Promote to Smart Reminder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Attach a Smart Place, Vehicle, or Time trigger to '${task.emoji} ${task.title}':",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    places.forEach { p ->
+                        AssistChip(
+                            onClick = {
+                                onPromote(
+                                    TriggerRule(
+                                        RuleNode.Leaf(
+                                            TriggerCondition.LocationArrive(
+                                                placeId = p.id,
+                                                placeNameHint = p.name
+                                            )
+                                        )
+                                    ),
+                                    null
+                                )
+                            },
+                            label = { Text("📍 @${p.name}") }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (carProfiles.isNotEmpty()) {
+                        AssistChip(
+                            onClick = {
+                                onPromote(
+                                    TriggerRule(RuleNode.Leaf(TriggerCondition.CarEnter(carProfiles.first().id))),
+                                    null
+                                )
+                            },
+                            label = { Text("🚗 Enter Car") }
+                        )
+                    }
+                    AssistChip(
+                        onClick = {
+                            onPromote(null, System.currentTimeMillis() + 3 * 3_600_000L)
+                        },
+                        label = { Text("⏰ In 3 Hours") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            onPromote(
+                                TriggerRule(RuleNode.Leaf(TriggerCondition.SolarEvent(SolarEventType.SUNSET))),
+                                null
+                            )
+                        },
+                        label = { Text("🌅 At Sunset") }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenFullEditor) { Text("Custom Trigger...") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickCaptureBottomSheet(
     knownPlaces: List<SmartPlace>,
     knownNfcTags: List<NfcTagAnchor>,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit
+    onSubmit: (rawText: String, emoji: String, isUserLocked: Boolean) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
+    var selectedEmoji by remember { mutableStateOf(Task.DEFAULT_EMOJI) }
+    var isEmojiLocked by remember { mutableStateOf(false) }
+
     val preview = remember(text, knownPlaces, knownNfcTags) {
         QuickAddParser.parse(text, knownPlaces, knownNfcTags)
+    }
+    val emojiResult = remember(preview.title) {
+        MultilingualEmojiSuggester.suggest(preview.title)
+    }
+
+    // Live auto-update leading emoji as user types unless manually locked
+    LaunchedEffect(emojiResult.primaryEmoji, isEmojiLocked) {
+        if (!isEmojiLocked) {
+            selectedEmoji = emojiResult.primaryEmoji
+        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -756,17 +1000,33 @@ private fun QuickCaptureBottomSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Offline NLP Quick-Add", style = MaterialTheme.typography.titleLarge)
+            Text("Offline Quick-Capture", style = MaterialTheme.typography.titleLarge)
             Text(
-                text = "Try: Ask Dad about car insurance @Call:Dad or @Parents !high ~10m #low *private",
+                text = "Type in any of 10 global languages for live emoji suggestions. Add @Place or @Call:Dad to make a Smart Reminder, or leave blank for a calm To-Do.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Live Multilingual Emoji Suggestion Strip (top 5 + full picker)
+            LiveEmojiSuggestionBar(
+                selectedEmoji = selectedEmoji,
+                isUserLocked = isEmojiLocked,
+                suggestions = emojiResult.candidates,
+                onSelectAndLockEmoji = { picked ->
+                    selectedEmoji = picked
+                    isEmojiLocked = true
+                },
+                onUnlockAutoSuggest = {
+                    isEmojiLocked = false
+                    selectedEmoji = emojiResult.primaryEmoji
+                }
             )
 
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("What needs to happen and in what context?") },
+                leadingIcon = { Text(selectedEmoji, fontSize = 20.sp) },
+                placeholder = { Text("e.g., Buy milk @Market !high ~10m  or  去超市买牛奶") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -782,7 +1042,22 @@ private fun QuickCaptureBottomSheet(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Parsed Preview: ${preview.title}", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("$selectedEmoji ${preview.title}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (preview.triggerRule != null) KairotaskColors.ElectricIndigo.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface
+                            ) {
+                                Text(
+                                    text = if (preview.triggerRule != null) "Reminder" else "To-Do",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "Priority: ${preview.priority.displayName} • ~${preview.estimatedMinutes}m • ${preview.energyLevel.displayName}" +
                                 (if (preview.isPrivate) " • PRIVATE" else "") +
@@ -814,10 +1089,10 @@ private fun QuickCaptureBottomSheet(
                 }
                 Button(
                     enabled = text.isNotBlank(),
-                    onClick = { onSubmit(text) },
+                    onClick = { onSubmit(text, selectedEmoji, isEmojiLocked) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save Task")
+                    Text(if (preview.triggerRule != null) "Save Reminder" else "Save To-Do")
                 }
             }
             Spacer(Modifier.height(12.dp))

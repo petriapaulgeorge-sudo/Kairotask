@@ -24,7 +24,9 @@ object RecurrenceCalculator {
         }
 
         val resetChecklist = if (task.autoResetChecklistOnRecur) {
-            task.checklist.map { it.copy(isCompleted = false) }
+            task.checklist.map { item ->
+                if (item.resetOnRecurrence) item.copy(isCompleted = false) else item
+            }
         } else {
             task.checklist
         }

@@ -8,6 +8,8 @@ import com.kairotask.app.core.model.*
 data class TaskEntity(
     @PrimaryKey val id: String,
     val title: String,
+    val emoji: String = Task.DEFAULT_EMOJI,
+    val isEmojiUserLocked: Boolean = false,
     val notes: String,
     val priority: TaskPriority,
     val energyLevel: EnergyLevel,
@@ -119,6 +121,8 @@ data class AppConfigEntity(
 fun TaskEntity.toDomain() = Task(
     id = id,
     title = title,
+    emoji = emoji,
+    isEmojiUserLocked = isEmojiUserLocked,
     notes = notes,
     priority = priority,
     energyLevel = energyLevel,
@@ -148,6 +152,8 @@ fun TaskEntity.toDomain() = Task(
 fun Task.toEntity() = TaskEntity(
     id = id,
     title = title,
+    emoji = emoji,
+    isEmojiUserLocked = isEmojiUserLocked,
     notes = notes,
     priority = priority,
     energyLevel = energyLevel,

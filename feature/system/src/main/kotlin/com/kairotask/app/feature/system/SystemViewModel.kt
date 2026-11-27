@@ -227,6 +227,27 @@ class SystemViewModel @Inject constructor(
         }
     }
 
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(themeMode = mode) }
+            statusMessage.value = "Theme set to ${mode.displayName}"
+        }
+    }
+
+    fun setAmoledPitchBlack(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(amoledPitchBlack = enabled) }
+            statusMessage.value = if (enabled) "AMOLED Pitch Black enabled" else "Vault Obsidian dark surface restored"
+        }
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(dynamicColorEnabled = enabled) }
+            statusMessage.value = if (enabled) "Material You Dynamic Color enabled" else "Kairotask Sapphire/Amber palette restored"
+        }
+    }
+
     fun exportEncryptedBackupToUri(uri: Uri, password: String) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {

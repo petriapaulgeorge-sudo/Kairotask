@@ -75,4 +75,15 @@ Entitlements persist in hardware-encrypted `kt_entitlement_cache` so Pro license
    - **En-Route Corridor:** cross-track forward detour `<= 500m` along active vehicle heading while Car BT connected.
    - **Car Exit Delay:** honors post-disconnect delay (default `45s`) + optional `WALKING` transition.
    - **Offline NOAA Solar Events:** Sunrise/Sunset calculation with zero network access.
-   - **Recurrence Modes:** Fixed Interval, Days of Week, Relative-to-Completion, Visit-Counter Modulo, Solar Daily + Smart Checklist auto-reset.
+   - **Recurrence Modes:** Fixed Interval, Days of Week, Relative-to-Completion, Visit-Counter Modulo, Solar Daily + task-level & per-subtask `resetOnRecurrence` auto-reset.
+
+---
+
+## 5. Kairotask v2 Product Enhancements (Zero-Cloud Preserved)
+
+- **Live Multilingual Emoji Suggester (`MultilingualEmojiSuggester`):** Sub-millisecond (`< 1 ms`), offline keyword-to-emoji engine supporting the top 10 global languages (English, Mandarin Chinese 简体/繁體, Hindi, Spanish, French, Standard Arabic, Bengali, Portuguese, Russian, Indonesian) with Unicode-safe boundary & CJK substring matching. Backed by Room `MIGRATION_1_2` (`emoji`, `isEmojiUserLocked`).
+- **Hybrid "Timeline of My Day" (`:feature:calendar`):** Default Tab 2 view combining a collapsible *Anytime Today* tray, chronological vertical spine with live glowing *Now* indicator, and interleaved exact-time & contextual blocks with inline check-off.
+- **Enhanced Subtasks & Interactive Rich Notes (`:feature:dashboard`, `:core:ui`):** Drag-to-reorder subtasks, collapsed card progress bars, per-subtask `resetOnRecurrence`, and `LinkifiedNotesText` for 1-tap URL, phone, and address actions.
+- **To-Do (Inbox) vs. Smart Reminders:** Dedicated filter pills, clear `To-Do` vs. trigger-glyph `Reminder` badges (`📍`, `🚗`, `📞`, `💬`, `🏷️`, `🌅`, `⏰`), and 1-tap *Add Trigger / Make Reminder* promotion.
+- **Motivational Statistics & Context-Fair Streaks (`StreakAnalyticsEngine`, `:feature:stats`):** Custom Compose `Canvas` interactive 7D/30D/12M bar+area charts with tap-to-inspect, Context-Fair Streak Freeze logic (Vacation Mode + zero-task days), and Most Productive Day / Week / Context breakdown insights.
+- **Theming & AMOLED Pitch Black (`KairotaskTheme`, Tab 4 Appearance):** 3-way `System / Light / Dark` selector, true `#000000` AMOLED Pure Black OLED mode for night driving, and Android 12+ Material You dynamic color toggle.

@@ -1,14 +1,17 @@
 package com.kairotask.app.core.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kairotask.app.core.model.AppThemeMode
 
 object KairotaskColors {
     val DeepSapphire = Color(0xFF3730A3)
@@ -22,6 +25,9 @@ object KairotaskColors {
     val VaultObsidian = Color(0xFF0B1120)
     val ObsidianSurface = Color(0xFF111A2E)
     val ObsidianElevated = Color(0xFF1A2540)
+    val AmoledPureBlack = Color(0xFF000000)
+    val AmoledContainer = Color(0xFF0D0D0D)
+    val AmoledContainerHigh = Color(0xFF161616)
     val SlateBorderDark = Color(0xFF283552)
     val SlateTextMuted = Color(0xFF94A3B8)
     val DangerRed = Color(0xFFEF4444)
@@ -47,6 +53,9 @@ private val DarkColorScheme = darkColorScheme(
     onBackground = Color(0xFFF1F5F9),
     surface = KairotaskColors.ObsidianSurface,
     onSurface = Color(0xFFF1F5F9),
+    surfaceContainer = KairotaskColors.ObsidianSurface,
+    surfaceContainerLow = KairotaskColors.VaultObsidian,
+    surfaceContainerHigh = KairotaskColors.ObsidianElevated,
     surfaceVariant = KairotaskColors.ObsidianElevated,
     onSurfaceVariant = KairotaskColors.SlateTextMuted,
     outline = KairotaskColors.SlateBorderDark,
@@ -71,6 +80,9 @@ private val LightColorScheme = lightColorScheme(
     onBackground = Color(0xFF0F172A),
     surface = KairotaskColors.LightSurface,
     onSurface = Color(0xFF0F172A),
+    surfaceContainer = Color(0xFFF1F5F9),
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
     surfaceVariant = Color(0xFFF1F5F9),
     onSurfaceVariant = Color(0xFF475569),
     outline = KairotaskColors.LightBorder,
@@ -97,13 +109,53 @@ private val KairotaskShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+fun ColorScheme.toAmoledPitchBlack(): ColorScheme = copy(
+    background = KairotaskColors.AmoledPureBlack,
+    surface = KairotaskColors.AmoledPureBlack,
+    surfaceDim = KairotaskColors.AmoledPureBlack,
+    surfaceBright = KairotaskColors.AmoledContainerHigh,
+    surfaceContainerLowest = KairotaskColors.AmoledPureBlack,
+    surfaceContainerLow = Color(0xFF080808),
+    surfaceContainer = KairotaskColors.AmoledContainer,
+    surfaceContainerHigh = KairotaskColors.AmoledContainerHigh,
+    surfaceContainerHighest = Color(0xFF1E1E1E),
+    surfaceVariant = Color(0xFF121212),
+    outline = Color(0xFF262626)
+)
+
 @Composable
 fun KairotaskTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode? = null,
+    amoledPitchBlack: Boolean = false,
+    dynamicColorEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (themeMode) {
+        AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+        null -> darkTheme
+    }
+
+    val context = LocalContext.current
+    val baseScheme = when {
+        dynamicColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        useDark -> DarkColorScheme
+        else -> LightColorScheme
+    }
+
+    val finalScheme = if (useDark && amoledPitchBlack) {
+        baseScheme.toAmoledPitchBlack()
+    } else {
+        baseScheme
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = finalScheme,
         typography = KairotaskTypography,
         shapes = KairotaskShapes,
         content = content

@@ -24,11 +24,14 @@ import javax.inject.Inject
 data class DashboardUiState(
     val prioritizedTasks: List<PrioritizedTask> = emptyList(),
     val completedTodayCount: Int = 0,
+    val todoCount: Int = 0,
+    val reminderCount: Int = 0,
     val places: List<SmartPlace> = emptyList(),
     val carProfiles: List<CarBluetoothProfile> = emptyList(),
     val nfcTags: List<NfcTagAnchor> = emptyList(),
     val activeParkingPin: ParkingPin? = null,
     val selectedFilter: DashboardFilterChip = DashboardFilterChip.ALL,
+    val selectedKindFilter: TaskKindFilter = TaskKindFilter.ALL,
     val currentPlaceLabel: String = "Evaluating context...",
     val isInCar: Boolean = false,
     val settings: GlobalAutomationSettings = GlobalAutomationSettings(),
@@ -50,6 +53,7 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(DashboardFilterChip.ALL)
+    private val selectedKindFilter = MutableStateFlow(TaskKindFilter.ALL)
     private val snackbarMessage = MutableStateFlow<String?>(null)
 
     private val coreDataFlow = combine(
@@ -62,13 +66,15 @@ class DashboardViewModel @Inject constructor(
         CoreSnapshot(tasks, places, cars, nfc, pin)
     }
 
+    private val filterPairFlow = combine(selectedFilter, selectedKindFilter) { f, k -> f to k }
+
     val uiState: StateFlow<DashboardUiState> = combine(
         coreDataFlow,
         repository.settingsFlow,
-        selectedFilter,
+        filterPairFlow,
         billingManager.state,
         pinSecurityManager.state
-    ) { core, settings, filter, billing, security ->
+    ) { core, settings, (filter, kindFilter), billing, security ->
         val now = System.currentTimeMillis()
         val ldt = LocalDateTime.now()
         val presenceMap = core.places.associate { place ->
@@ -94,7 +100,8 @@ class DashboardViewModel @Inject constructor(
             globalSettings = settings
         )
 
-        val ranked = DashboardPrioritizer.rank(core.tasks, snapshot, filter)
+        val ranked = DashboardPrioritizer.rank(core.tasks, snapshot, filter, kindFilter)
+        val activeTasks = core.tasks.filter { it.status == TaskStatus.ACTIVE || it.status == TaskStatus.SNOOZED }
         val activePlaces = core.places.filter { it.isCurrentlyInside }
         val currentPlaceLabel = when {
             activeCar != null -> "Driving • ${activeCar.name}"
@@ -113,11 +120,14 @@ class DashboardViewModel @Inject constructor(
         DashboardUiState(
             prioritizedTasks = ranked,
             completedTodayCount = completedToday,
+            todoCount = activeTasks.count { it.isTodo },
+            reminderCount = activeTasks.count { it.isReminder },
             places = core.places,
             carProfiles = core.cars,
             nfcTags = core.nfc,
             activeParkingPin = core.pin,
             selectedFilter = filter,
+            selectedKindFilter = kindFilter,
             currentPlaceLabel = currentPlaceLabel,
             isInCar = activeCar != null,
             settings = settings,
@@ -134,15 +144,29 @@ class DashboardViewModel @Inject constructor(
         selectedFilter.value = chip
     }
 
+    fun selectKindFilter(kind: TaskKindFilter) {
+        selectedKindFilter.value = kind
+    }
+
     fun toggleVacationFocusMode() {
         viewModelScope.launch {
-            repository.updateSettings {
-                it.copy(vacationFocusModeEnabled = !it.vacationFocusModeEnabled)
+            val todayIso = java.time.LocalDate.now().toString()
+            repository.updateSettings { current ->
+                val enabling = !current.vacationFocusModeEnabled
+                val updatedDates = if (enabling) current.vacationModeDatesIso + todayIso else current.vacationModeDatesIso
+                current.copy(
+                    vacationFocusModeEnabled = enabling,
+                    vacationModeDatesIso = updatedDates
+                )
             }
         }
     }
 
-    fun createQuickTask(rawInput: String) {
+    fun createQuickTask(
+        rawInput: String,
+        chosenEmoji: String? = null,
+        isEmojiUserLocked: Boolean = false
+    ) {
         if (rawInput.isBlank()) return
         viewModelScope.launch {
             val state = uiState.value
@@ -151,9 +175,12 @@ class DashboardViewModel @Inject constructor(
                 knownPlaces = state.places,
                 knownNfcTags = state.nfcTags
             )
-            // Respect privacy guard: if *private used while App Lock is OFF, still allow save but remind user
+            val resolvedEmoji = chosenEmoji
+                ?: MultilingualEmojiSuggester.suggest(parsed.title).primaryEmoji
             val task = Task(
                 title = parsed.title,
+                emoji = resolvedEmoji,
+                isEmojiUserLocked = isEmojiUserLocked,
                 priority = parsed.priority,
                 estimatedMinutes = parsed.estimatedMinutes,
                 energyLevel = parsed.energyLevel,
@@ -163,11 +190,24 @@ class DashboardViewModel @Inject constructor(
                 actionLink = parsed.actionLink
             )
             repository.upsertTask(task)
+            val kindLabel = if (task.isReminder) "Reminder" else "To-Do"
             snackbarMessage.value = if (parsed.recognizedTokens.isNotEmpty()) {
-                "Added '${task.title}' (${parsed.recognizedTokens.joinToString(" ")})"
+                "Added $resolvedEmoji '${task.title}' as $kindLabel"
             } else {
-                "Added '${task.title}'"
+                "Added $resolvedEmoji '${task.title}' to To-Do Inbox"
             }
+        }
+    }
+
+    fun promoteTodoToReminder(task: Task, triggerRule: TriggerRule?, dueAtEpochMs: Long? = null) {
+        viewModelScope.launch {
+            val updated = task.copy(
+                triggerRule = triggerRule ?: task.triggerRule,
+                dueAtEpochMs = dueAtEpochMs ?: task.dueAtEpochMs,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+            repository.upsertTask(updated)
+            snackbarMessage.value = "Promoted '${task.title}' to Smart Reminder"
         }
     }
 

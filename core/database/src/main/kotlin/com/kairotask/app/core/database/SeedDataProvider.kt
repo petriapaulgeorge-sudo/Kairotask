@@ -129,16 +129,17 @@ object SeedDataProvider {
             Task(
                 id = "task_market_compound",
                 title = "Weekend grocery restock",
-                notes = "Auto-triggers at FreshMart on Fri/Sat evenings if not done in 4 days.",
+                emoji = "🛒",
+                notes = "Auto-triggers at FreshMart (1100 Polk St) on Fri/Sat evenings if not done in 4 days. Store hours: https://freshmart.local/hours",
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.MEDIUM,
                 estimatedMinutes = 25,
                 dueAtEpochMs = nowMs + 4 * hour,
                 checklist = listOf(
-                    ChecklistItem(text = "Oat milk & espresso beans", sortOrder = 0),
-                    ChecklistItem(text = "Avocados & sourdough", sortOrder = 1),
-                    ChecklistItem(text = "Sparkling water (12-pack)", sortOrder = 2),
-                    ChecklistItem(text = "Olive oil refill", sortOrder = 3)
+                    ChecklistItem(text = "Oat milk & espresso beans", isCompleted = true, sortOrder = 0, resetOnRecurrence = true),
+                    ChecklistItem(text = "Avocados & sourdough", isCompleted = true, sortOrder = 1, resetOnRecurrence = true),
+                    ChecklistItem(text = "Sparkling water (12-pack)", isCompleted = false, sortOrder = 2, resetOnRecurrence = true),
+                    ChecklistItem(text = "Olive oil refill", isCompleted = false, sortOrder = 3, resetOnRecurrence = true)
                 ),
                 autoResetChecklistOnRecur = true,
                 actionLink = TaskActionLink(
@@ -169,7 +170,8 @@ object SeedDataProvider {
             Task(
                 id = "task_call_dad_insurance",
                 title = "Ask Dad about car insurance renewal",
-                notes = "Confirm multi-car discount & policy renewal date. Private vault note.",
+                emoji = "📞",
+                notes = "Confirm multi-car discount & renewal date. Broker direct line: +1-555-019-2834.",
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 10,
@@ -209,6 +211,7 @@ object SeedDataProvider {
             Task(
                 id = "task_car_exit_trunk",
                 title = "Grab cooler bag & packages from trunk",
+                emoji = "🚗",
                 notes = "Fires 45 seconds after turning off Civic engine once walking starts.",
                 priority = TaskPriority.URGENT,
                 energyLevel = EnergyLevel.LOW,
@@ -227,7 +230,8 @@ object SeedDataProvider {
             Task(
                 id = "task_home_sunset",
                 title = "Close patio blinds & check porch lights",
-                notes = "Offline NOAA sunset trigger when anchored to Home Wi-Fi.",
+                emoji = "🌅",
+                notes = "Offline NOAA sunset trigger when anchored to Home Wi-Fi (742 Evergreen Terrace).",
                 priority = TaskPriority.MEDIUM,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 5,
@@ -252,7 +256,8 @@ object SeedDataProvider {
             Task(
                 id = "task_gym_modulo",
                 title = "Wash gym wraps & refill chalk bag",
-                notes = "Visit-Counter Modulo Recurrence: every 3rd arrival at Ironworks Gym.",
+                emoji = "🏋️",
+                notes = "Visit-Counter Modulo Recurrence: every 3rd arrival at Ironworks Gym (210 Valencia St).",
                 priority = TaskPriority.LOW,
                 energyLevel = EnergyLevel.LOW,
                 estimatedMinutes = 10,
@@ -280,7 +285,8 @@ object SeedDataProvider {
             Task(
                 id = "task_water_filter",
                 title = "Replace under-sink water filter cartridge",
-                notes = "Relative-to-Completion recurrence: schedules 30 days after you mark it done.",
+                emoji = "💧",
+                notes = "Relative-to-Completion recurrence: schedules 30 days after you mark it done. Spec guide: https://filter.example.org/manual",
                 priority = TaskPriority.MEDIUM,
                 energyLevel = EnergyLevel.MEDIUM,
                 estimatedMinutes = 15,
@@ -294,12 +300,13 @@ object SeedDataProvider {
             Task(
                 id = "task_work_rfc",
                 title = "Finalize Q4 zero-trust architecture RFC",
-                notes = "Paused automatically whenever Vacation / Focus Mode is toggled ON.",
+                emoji = "💼",
+                notes = "Paused automatically whenever Vacation / Focus Mode is toggled ON. Office address: 500 Market St.",
                 priority = TaskPriority.HIGH,
                 energyLevel = EnergyLevel.DEEP_FOCUS,
                 estimatedMinutes = 45,
                 isWorkRelated = true,
-                dueAtEpochMs = nowMs - 2 * hour, // Overdue for immediate dashboard demo
+                dueAtEpochMs = nowMs - 2 * hour,
                 triggerRule = TriggerRule(
                     rootNode = RuleNode.Leaf(
                         TriggerCondition.LocationArrive(
@@ -314,6 +321,7 @@ object SeedDataProvider {
             Task(
                 id = "task_msg_delivery",
                 title = "Collect parcel & check invoice receipt",
+                emoji = "📦",
                 notes = "Local-only messaging notification match for 'delivery' or 'invoice'.",
                 priority = TaskPriority.MEDIUM,
                 energyLevel = EnergyLevel.LOW,
@@ -325,9 +333,33 @@ object SeedDataProvider {
                     cooldownMinutes = 120
                 )
             ),
+            // Calm To-Do Inbox items (zero trigger / zero notification pressure)
+            Task(
+                id = "task_todo_books",
+                title = "Organize weekend reading list",
+                emoji = "📚",
+                notes = "Calm To-Do item with no clock or location pressure. Notes link: https://kairotask.local/books",
+                priority = TaskPriority.LOW,
+                energyLevel = EnergyLevel.LOW,
+                estimatedMinutes = 10,
+                checklist = listOf(
+                    ChecklistItem(text = "Designing Data-Intensive Applications", isCompleted = true, sortOrder = 0),
+                    ChecklistItem(text = "The Design of Everyday Things", isCompleted = false, sortOrder = 1)
+                )
+            ),
+            Task(
+                id = "task_todo_gift",
+                title = "Brainstorm birthday gift ideas for Elena",
+                emoji = "🎁",
+                notes = "Check artisan ceramics studio at 88 Twin Peaks Blvd or call +1-555-014-8899.",
+                priority = TaskPriority.MEDIUM,
+                energyLevel = EnergyLevel.LOW,
+                estimatedMinutes = 15
+            ),
             Task(
                 id = "task_decay_workbench",
                 title = "Sort garage tool drawer & label cables",
+                emoji = "🏠",
                 notes = "Dismissed 3 times — triggers Smart Task Decay prompt to reschedule or archive.",
                 priority = TaskPriority.LOW,
                 energyLevel = EnergyLevel.DEEP_FOCUS,
@@ -364,20 +396,30 @@ object SeedDataProvider {
         )
     )
 
-    fun demoCompletions(nowMs: Long = System.currentTimeMillis()): List<TaskCompletionRecord> = listOf(
-        TaskCompletionRecord(
-            taskId = "task_hist_1",
-            taskTitle = "Pick up allergy prescription",
-            completedAtEpochMs = nowMs - 26 * 3_600_000L,
-            contextSummary = "Pharmacy Arrival"
-        ),
-        TaskCompletionRecord(
-            taskId = "task_hist_2",
-            taskTitle = "Check tire pressure before road trip",
-            completedAtEpochMs = nowMs - 52 * 3_600_000L,
-            contextSummary = "Enter Car"
+    fun demoCompletions(nowMs: Long = System.currentTimeMillis()): List<TaskCompletionRecord> {
+        val day = 86_400_000L
+        val hour = 3_600_000L
+        return listOf(
+            TaskCompletionRecord(taskId = "h1", taskTitle = "Morning espresso & vitamins", completedAtEpochMs = nowMs - 2 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h2", taskTitle = "Drop dry cleaning on commute", completedAtEpochMs = nowMs - 4 * hour, contextSummary = "@Car"),
+            TaskCompletionRecord(taskId = "h3", taskTitle = "Pick up allergy prescription", completedAtEpochMs = nowMs - 1 * day - 2 * hour, contextSummary = "@Market"),
+            TaskCompletionRecord(taskId = "h4", taskTitle = "Pay electric utility bill", completedAtEpochMs = nowMs - 1 * day - 5 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h5", taskTitle = "Check tire pressure before trip", completedAtEpochMs = nowMs - 2 * day - 3 * hour, contextSummary = "@Car"),
+            TaskCompletionRecord(taskId = "h6", taskTitle = "Review pull requests", completedAtEpochMs = nowMs - 2 * day - 6 * hour, contextSummary = "@Work"),
+            TaskCompletionRecord(taskId = "h7", taskTitle = "Restock pantry staples", completedAtEpochMs = nowMs - 2 * day - 7 * hour, contextSummary = "@Market"),
+            TaskCompletionRecord(taskId = "h8", taskTitle = "Water patio herbs", completedAtEpochMs = nowMs - 3 * day - 2 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h9", taskTitle = "Call dentist for cleaning", completedAtEpochMs = nowMs - 3 * day - 4 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h10", taskTitle = "Fill gasoline tank", completedAtEpochMs = nowMs - 4 * day - 3 * hour, contextSummary = "@Car"),
+            TaskCompletionRecord(taskId = "h11", taskTitle = "Wash gym towel & wraps", completedAtEpochMs = nowMs - 5 * day - 4 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h12", taskTitle = "Submit sprint roadmap", completedAtEpochMs = nowMs - 5 * day - 6 * hour, contextSummary = "@Work"),
+            TaskCompletionRecord(taskId = "h13", taskTitle = "Weekly grocery run", completedAtEpochMs = nowMs - 6 * day - 3 * hour, contextSummary = "@Market"),
+            TaskCompletionRecord(taskId = "h14", taskTitle = "Backup family photos locally", completedAtEpochMs = nowMs - 8 * day - 2 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h15", taskTitle = "Grab jumper cables from trunk", completedAtEpochMs = nowMs - 9 * day - 5 * hour, contextSummary = "@Car"),
+            TaskCompletionRecord(taskId = "h16", taskTitle = "Check monthly budget sheet", completedAtEpochMs = nowMs - 10 * day - 4 * hour, contextSummary = "@Home"),
+            TaskCompletionRecord(taskId = "h17", taskTitle = "Buy fresh produce", completedAtEpochMs = nowMs - 12 * day - 3 * hour, contextSummary = "@Market"),
+            TaskCompletionRecord(taskId = "h18", taskTitle = "Clean coffee grinder", completedAtEpochMs = nowMs - 14 * day - 2 * hour, contextSummary = "@Home")
         )
-    )
+    }
 
     /**
      * Benign tasks shown strictly when the user unlocks with their Decoy PIN (Duress Mode).
@@ -386,6 +428,7 @@ object SeedDataProvider {
         Task(
             id = "decoy_1",
             title = "Buy milk, eggs, and whole-wheat bread",
+            emoji = "🥛",
             notes = "Corner market on the way back.",
             priority = TaskPriority.MEDIUM,
             energyLevel = EnergyLevel.LOW,
@@ -395,6 +438,7 @@ object SeedDataProvider {
         Task(
             id = "decoy_2",
             title = "Water indoor ferns & monstera",
+            emoji = "🏠",
             priority = TaskPriority.LOW,
             energyLevel = EnergyLevel.LOW,
             estimatedMinutes = 5,
@@ -403,6 +447,7 @@ object SeedDataProvider {
         Task(
             id = "decoy_3",
             title = "Return library book before Friday",
+            emoji = "📚",
             priority = TaskPriority.MEDIUM,
             energyLevel = EnergyLevel.LOW,
             estimatedMinutes = 15,
