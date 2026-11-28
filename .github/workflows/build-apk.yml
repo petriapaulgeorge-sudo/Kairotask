@@ -1,0 +1,65 @@
+name: Build Kairotask APKs
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :core:model:test :core:engine:test :core:security:testDebugUnitTest :core:billing:testDebugUnitTest :core:sync:testDebugUnitTest :app:testDebugUnitTest --no-daemon
+
+      - name: Assemble Phone & Wear OS Debug APKs
+        run: ./gradlew :app:assembleDebug :wear:assembleDebug --no-daemon
+
+      - name: Prepare APK release artifacts
+        run: |
+          mkdir -p release-apks
+          cp app/build/outputs/apk/debug/app-debug.apk release-apks/Kairotask-v1.0.0-phone-debug.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk release-apks/Kairotask-v1.0.0-wear-debug.apk
+
+      - name: Upload Phone APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kairotask-phone-debug-apk
+          path: release-apks/Kairotask-v1.0.0-phone-debug.apk
+
+      - name: Upload Wear OS APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kairotask-wear-debug-apk
+          path: release-apks/Kairotask-v1.0.0-wear-debug.apk
+
+      - name: Publish GitHub Release with APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Kairotask v1.0.0 (Phone & Wear OS APKs)
+          make_latest: true
+          files: |
+            release-apks/Kairotask-v1.0.0-phone-debug.apk
+            release-apks/Kairotask-v1.0.0-wear-debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
